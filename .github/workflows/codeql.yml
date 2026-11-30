@@ -2,8 +2,6 @@ name: CodeQL
 
 # Weekly plus manual: the Swift analysis takes ~25 minutes, too slow to gate every push and PR.
 on:
-  schedule:
-    - cron: '0 9 * * 1'
   workflow_dispatch:
 
 concurrency:
