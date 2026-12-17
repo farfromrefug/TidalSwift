@@ -12,7 +12,7 @@ import Foundation
 /// Every field belongs to the track itself and never to the list it was reached from, so one
 /// song resolves to one path whether it came from an album, a playlist, a radio or the Tracks
 /// screen. That is what lets the library recognise a song it already holds.
-public nonisolated struct TrackFields: Equatable, Sendable {
+public nonisolated struct TrackFields: Equatable, Sendable, Codable {
 	public var artist: String
 	public var albumArtist: String
 	public var album: String

@@ -105,13 +105,16 @@ final class LibraryTemplateTests: XCTestCase {
 }
 
 @MainActor
-final class LibraryProjectionTests: XCTestCase {
-	private nonisolated let library = TemporaryOfflineLibrary(label: "LibraryProjection")
+final class LibraryOrganizerTests: XCTestCase {
+	private nonisolated let library = TemporaryOfflineLibrary(label: "LibraryOrganizer")
 
 	override func tearDown() {
 		library.remove()
 		super.tearDown()
 	}
+
+	private var root: URL { library.root.appendingPathComponent("lib") }
+	private var incomingFolder: URL { root.appendingPathComponent(".TidalSwift/incoming") }
 
 	private func makeTrack(id: Int, title: String = "Rome", album: String = "Les ogres", trackNumber: Int = 3) -> Track {
 		let artist = Artist(id: 7, name: "Solann", artistTypes: nil, url: nil, picture: nil, popularity: nil, type: nil, banner: nil, relationType: nil)
@@ -132,103 +135,162 @@ final class LibraryProjectionTests: XCTestCase {
 		)
 	}
 
-	private func storedFile(id: Int) throws -> URL {
-		let store = library.root.appendingPathComponent("store")
-		try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
-		let url = store.appendingPathComponent("\(id).high.m4a")
-		try Data(repeating: UInt8(id % 255), count: 64).write(to: url)
-		return url
+	private func makeOrganizer() -> (LibraryOrganizer, LibraryCatalog) {
+		let rootURL = root
+		let catalog = LibraryCatalog(root: { rootURL })
+		return (LibraryOrganizer(catalog: catalog, status: LibraryStatus()), catalog)
 	}
 
-	private func projection() -> LibraryProjection {
-		LibraryProjection(defaults: library.defaults, status: LibraryStatus())
+	private func arrival(id: Int, title: String = "Rome", variant: String = "stereo:HIGH", bytes: Int = 64) throws -> LibraryOrganizer.Incoming {
+		try FileManager.default.createDirectory(at: incomingFolder, withIntermediateDirectories: true)
+		let file = incomingFolder.appendingPathComponent("\(id).high.m4a")
+		try Data(repeating: UInt8(id % 255), count: bytes).write(to: file)
+		return .init(track: makeTrack(id: id, title: title), file: file, variant: variant, added: Date(timeIntervalSince1970: 1_700_000_000))
 	}
 
-	private var treeRoot: URL { library.root.appendingPathComponent("tree") }
+	private func settings(template: String? = nil, format: LibraryFormat = .original) -> LibrarySettings {
+		var settings = LibrarySettings(root: root)
+		if let template { settings.template = LibraryTemplate(template) }
+		settings.format = format
+		return settings
+	}
 
-	func testBuildsTheTreeFromTheTemplateAndLinksTheStoredFile() async throws {
-		let projection = projection()
-		let track = makeTrack(id: 1)
-		let file = try storedFile(id: 1)
-		await projection.sync(sources: [.init(track: track, file: file, isAtmos: false)], settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil)
+	func testAnArrivalIsFiledOnceAndTheHoldingFolderIsLeftEmpty() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		let item = try arrival(id: 1)
+		await organizer.run(incoming: [item], settings: settings(), root: root, metadata: nil)
 
-		let destination = treeRoot.appendingPathComponent("Solann/Les ogres/03 - Rome.m4a")
+		let destination = root.appendingPathComponent("Solann/Les ogres/03 - Rome.m4a")
 		XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
-		XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: file))
-		// A hard link: no second copy of the audio.
-		let links = try FileManager.default.attributesOfItem(atPath: file.path)[.referenceCount] as? Int
-		XCTAssertEqual(links, 2)
+		XCTAssertFalse(FileManager.default.fileExists(atPath: item.file.path), "the song exists in one place only")
+		XCTAssertEqual(catalog.entry(for: 1)?.path, "Solann/Les ogres/03 - Rome.m4a")
+		XCTAssertEqual(catalog.entry(for: 1)?.variant, "stereo:HIGH")
+		XCTAssertEqual(catalog.entry(for: 1)?.fields.title, "Rome")
 	}
 
-	func testChangingTheTemplateMovesTheFileInsteadOfRebuildingIt() async throws {
-		let projection = projection()
-		let track = makeTrack(id: 1)
-		let file = try storedFile(id: 1)
-		let source = LibraryProjection.Source(track: track, file: file, isAtmos: false)
-		await projection.sync(sources: [source], settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil)
-		var settings = LibrarySettings(root: treeRoot)
-		settings.template = LibraryTemplate("{album}/{title}")
-		await projection.sync(sources: [source], settings: settings, root: treeRoot, metadata: nil)
-
-		XCTAssertTrue(FileManager.default.fileExists(atPath: treeRoot.appendingPathComponent("Les ogres/Rome.m4a").path))
-		XCTAssertFalse(FileManager.default.fileExists(atPath: treeRoot.appendingPathComponent("Solann").path), "the emptied folders are removed")
+	func testASecondPassChangesNothing() async throws {
+		// A pass that reports changes makes the app refresh its screens, and a refresh can ask for
+		// another pass: a settled library must report none, or the app refreshes for ever.
+		let (organizer, _) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1), try arrival(id: 2)], settings: settings(), root: root, metadata: nil)
+		XCTAssertGreaterThan(organizer.status.lastChangeCount, 0)
+		await organizer.run(incoming: [], settings: settings(), root: root, metadata: nil)
+		XCTAssertEqual(organizer.status.lastChangeCount, 0)
+		XCTAssertEqual(organizer.status.keptInOtherFormat, 0)
 	}
 
-	func testTwoTracksThatRenderTheSamePathBothSurvive() async throws {
-		let projection = projection()
-		let first = makeTrack(id: 1)
-		let second = makeTrack(id: 2)
-		await projection.sync(
-			sources: [
-				.init(track: first, file: try storedFile(id: 1), isAtmos: false),
-				.init(track: second, file: try storedFile(id: 2), isAtmos: false)
-			],
-			settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil
-		)
-		let folder = treeRoot.appendingPathComponent("Solann/Les ogres")
-		let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+	func testTheCatalogIsAFileThatSurvivesARestart() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1)], settings: settings(), root: root, metadata: nil)
+		XCTAssertTrue(FileManager.default.fileExists(atPath: catalog.fileURL.path))
+
+		let reopened = LibraryCatalog(root: { self.root })
+		XCTAssertEqual(reopened.entry(for: 1)?.path, "Solann/Les ogres/03 - Rome.m4a")
+		XCTAssertNotNil(reopened.url(for: 1))
+	}
+
+	func testTheSameSongFromTwoRoutesIsOneFile() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1)], settings: settings(), root: root, metadata: nil)
+		// The song arrives again, as a re-download does.
+		await organizer.run(incoming: [try arrival(id: 1, bytes: 128)], settings: settings(), root: root, metadata: nil)
+
+		let folder = root.appendingPathComponent("Solann/Les ogres")
+		XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["03 - Rome.m4a"])
+		XCTAssertEqual(catalog.entries.count, 1)
+		XCTAssertEqual(catalog.entry(for: 1)?.bytes, 128)
+	}
+
+	func testChangingTheTemplateMovesTheFileAndLeavesNeighboursAlone() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1)], settings: settings(), root: root, metadata: nil)
+		// Music the user added by hand, in the same folder.
+		let mine = root.appendingPathComponent("Solann/Les ogres/my-bootleg.mp3")
+		try Data("mine".utf8).write(to: mine)
+
+		await organizer.run(incoming: [], settings: settings(template: "{album}/{title}"), root: root, metadata: nil)
+
+		XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Les ogres/Rome.m4a").path))
+		XCTAssertEqual(catalog.entry(for: 1)?.path, "Les ogres/Rome.m4a")
+		XCTAssertEqual(try Data(contentsOf: mine), Data("mine".utf8), "a file that is not in the catalog is never touched")
+		XCTAssertTrue(FileManager.default.fileExists(atPath: mine.deletingLastPathComponent().path), "a folder that still holds a file stays")
+	}
+
+	func testTwoSongsThatRenderTheSamePathBothSurvive() async throws {
+		let (organizer, _) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1), try arrival(id: 2)], settings: settings(), root: root, metadata: nil)
+		let names = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Solann/Les ogres").path).sorted()
 		XCTAssertEqual(names, ["03 - Rome [2].m4a", "03 - Rome.m4a"])
 	}
 
-	func testATrackThatLeavesTheStoreLeavesTheTree() async throws {
-		let projection = projection()
-		let track = makeTrack(id: 1)
-		let source = LibraryProjection.Source(track: track, file: try storedFile(id: 1), isAtmos: false)
-		await projection.sync(sources: [source], settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil)
-		await projection.sync(sources: [], settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil)
-
-		XCTAssertFalse(FileManager.default.fileExists(atPath: treeRoot.appendingPathComponent("Solann").path))
-		XCTAssertTrue(projection.index.isEmpty)
-	}
-
 	func testAFileThatIsNotOursIsNeverOverwritten() async throws {
-		let projection = projection()
-		let destination = treeRoot.appendingPathComponent("Solann/Les ogres/03 - Rome.m4a")
-		try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-		try Data("mine".utf8).write(to: destination)
-		await projection.sync(sources: [.init(track: makeTrack(id: 1), file: try storedFile(id: 1), isAtmos: false)], settings: LibrarySettings(root: treeRoot), root: treeRoot, metadata: nil)
+		let (organizer, _) = makeOrganizer()
+		let theirs = root.appendingPathComponent("Solann/Les ogres/03 - Rome.m4a")
+		try FileManager.default.createDirectory(at: theirs.deletingLastPathComponent(), withIntermediateDirectories: true)
+		try Data("mine".utf8).write(to: theirs)
+		await organizer.run(incoming: [try arrival(id: 1)], settings: settings(), root: root, metadata: nil)
 
-		XCTAssertEqual(try Data(contentsOf: destination), Data("mine".utf8))
-		XCTAssertTrue(FileManager.default.fileExists(atPath: destination.deletingLastPathComponent().appendingPathComponent("03 - Rome [1].m4a").path))
+		XCTAssertEqual(try Data(contentsOf: theirs), Data("mine".utf8))
+		XCTAssertTrue(FileManager.default.fileExists(atPath: theirs.deletingLastPathComponent().appendingPathComponent("03 - Rome [1].m4a").path))
 	}
 
-	func testConvertsToMP3WhenFFmpegIsAvailable() async throws {
+	func testASongDeletedByHandIsForgottenAndItsEmptyFoldersGo() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		await organizer.run(incoming: [try arrival(id: 1)], settings: settings(), root: root, metadata: nil)
+		try FileManager.default.removeItem(at: root.appendingPathComponent("Solann/Les ogres/03 - Rome.m4a"))
+
+		await organizer.run(incoming: [], settings: settings(), root: root, metadata: nil)
+		XCTAssertNil(catalog.entry(for: 1))
+		XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Solann").path))
+	}
+
+	// MARK: - Formats
+
+	private func makeTone(at url: URL) throws {
 		guard let ffmpeg = LibraryToolchain.ffmpegURL() else { throw XCTSkip("ffmpeg is not installed") }
-		let source = library.root.appendingPathComponent("tone.m4a")
-		try FileManager.default.createDirectory(at: library.root, withIntermediateDirectories: true)
+		try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 		let make = Process()
 		make.executableURL = ffmpeg
-		make.arguments = ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac", source.path]
+		make.arguments = ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac", "-f", "ipod", url.path]
 		try make.run()
 		make.waitUntilExit()
 		XCTAssertEqual(make.terminationStatus, 0)
+	}
 
-		let projection = projection()
-		var settings = LibrarySettings(root: treeRoot)
-		settings.format = .mp3320
-		await projection.sync(sources: [.init(track: makeTrack(id: 5), file: source, isAtmos: false)], settings: settings, root: treeRoot, metadata: nil)
+	func testAConvertedArrivalLeavesOneFileInTheNewFormat() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		let item = try arrival(id: 5)
+		try makeTone(at: item.file)
+		await organizer.run(incoming: [item], settings: settings(format: .mp3320), root: root, metadata: nil)
 
-		let destination = treeRoot.appendingPathComponent("Solann/Les ogres/03 - Rome.mp3")
-		XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path), projection.status.lastError ?? "no error reported")
+		let folder = root.appendingPathComponent("Solann/Les ogres")
+		XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["03 - Rome.mp3"], organizer.status.lastError ?? "")
+		XCTAssertFalse(FileManager.default.fileExists(atPath: item.file.path), "the original is not kept beside it")
+		XCTAssertEqual(catalog.entry(for: 5)?.format, "mp3320")
+		XCTAssertEqual(catalog.entry(for: 5)?.variant, "stereo:HIGH", "the catalog still says what TIDAL served")
+	}
+
+	func testALosslessFileIsConvertedInPlaceWhenTheFormatChanges() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		let item = try arrival(id: 6)
+		try makeTone(at: item.file)
+		await organizer.run(incoming: [item], settings: settings(), root: root, metadata: nil)
+		await organizer.run(incoming: [], settings: settings(format: .mp3320), root: root, metadata: nil)
+
+		let folder = root.appendingPathComponent("Solann/Les ogres")
+		XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["03 - Rome.mp3"], organizer.status.lastError ?? "")
+		XCTAssertEqual(catalog.entry(for: 6)?.format, "mp3320")
+	}
+
+	func testALossyFileCannotBecomeLossless() async throws {
+		let (organizer, catalog) = makeOrganizer()
+		let item = try arrival(id: 7, variant: "stereo:LOW")
+		try makeTone(at: item.file)
+		await organizer.run(incoming: [item], settings: settings(), root: root, metadata: nil)
+		await organizer.run(incoming: [], settings: settings(format: .flac), root: root, metadata: nil)
+
+		XCTAssertEqual(catalog.entry(for: 7)?.format, "original")
+		XCTAssertEqual(organizer.status.keptInOtherFormat, 1)
+		XCTAssertEqual(organizer.idsNeedingDownloadForFormat(settings: settings(format: .flac)), [7])
 	}
 }

@@ -144,6 +144,13 @@ struct TrackContextMenu: View {
 						} label: {
 							Text("Remove Download")
 						}
+						Button {
+							if let file = session.helpers.offline.libraryFileURL(forTrackId: track.id) {
+								NSWorkspace.shared.activateFileViewerSelecting([file])
+							}
+						} label: {
+							Text("Show in Finder")
+						}
 					} else {
 						Button {
 							Task {

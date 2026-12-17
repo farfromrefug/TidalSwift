@@ -91,7 +91,7 @@ struct PreferencesLibraryTab: View {
 					.font(.caption)
 					.foregroundStyle(.red)
 			}
-			Text("Downloaded songs are saved in this folder, organised as set below, together with a folder named TidalSwift Offline Library that the app keeps its own copy in. Moving the library moves both.")
+			Text("Downloaded songs are saved here, organised as set below, one file per song. The folder can also hold music you added yourself: TidalSwift only touches files it downloaded, which it lists in .TidalSwift/library.json inside the folder.")
 				.font(.caption)
 				.foregroundStyle(.secondary)
 		}
@@ -195,7 +195,7 @@ struct PreferencesLibraryTab: View {
 		} header: {
 			Text("Format")
 		} footer: {
-			Text("TIDAL serves AAC and FLAC, never MP3. Converting happens on this Mac after each download.")
+			Text("TIDAL serves AAC and FLAC, never MP3. Converting happens on this Mac after each download, and files already in the library are converted in place: the original is not kept. A lossy file can't be turned back into a lossless one.")
 		}
 	}
 
@@ -211,10 +211,21 @@ struct PreferencesLibraryTab: View {
 						.font(.caption)
 						.foregroundStyle(.secondary)
 				}
-			} else if status.lastChangeCount > 0 {
-				Text("Updated \(status.lastChangeCount) \(status.lastChangeCount == 1 ? "file" : "files").")
+			} else {
+				Text("\(offline.libraryCatalogCount) \(offline.libraryCatalogCount == 1 ? "song" : "songs") in the library" + (status.lastChangeCount > 0 ? " · updated \(status.lastChangeCount) \(status.lastChangeCount == 1 ? "file" : "files")" : ""))
 					.font(.caption)
 					.foregroundStyle(.secondary)
+			}
+			if status.keptInOtherFormat > 0 {
+				HStack {
+					Text("\(status.keptInOtherFormat) \(status.keptInOtherFormat == 1 ? "song stays" : "songs stay") in the format it was saved in: it can't be converted to \(format.title). Download it again to change that.")
+						.font(.caption)
+						.foregroundStyle(.orange)
+					Spacer()
+					Button("Download Again") {
+						offline.redownloadForCurrentFormat()
+					}
+				}
 			}
 			if let error = status.lastError {
 				Text(error)
@@ -222,14 +233,20 @@ struct PreferencesLibraryTab: View {
 					.foregroundStyle(.red)
 			}
 			HStack {
-				Text("Rebuild the folders from the app's copy, for when files were changed by hand.")
+				Text("Files the template or format would place differently are fixed on every sync; this does it now.")
 					.font(.caption)
 					.foregroundStyle(.secondary)
 				Spacer()
-				Button("Rebuild") {
-					offline.rebuildLibraryTree()
+				Button("Organise Now") {
+					offline.reorganizeLibrary()
 				}
 				.disabled(status.isWorking)
+				Button {
+					NSWorkspace.shared.activateFileViewerSelecting([offline.libraryCatalogURL])
+				} label: {
+					Image(systemName: "list.bullet.rectangle")
+				}
+				.help("Show the list of downloaded songs (library.json)")
 			}
 		}
 	}

@@ -35,7 +35,7 @@ nonisolated enum LibraryConverter {
 	/// Converts `source` to `destination`, writing through a partial file so a failed run leaves
 	/// nothing behind that looks finished.
 	@concurrent
-	static func convert(source: URL, destination: URL, format: LibraryFormat, tags: AudioTags, ffmpeg: URL?) async throws {
+	static func convert(source: URL, destination: URL, format: LibraryFormat, tags: AudioTags, ffmpeg: URL?, trackId: Int? = nil) async throws {
 		guard let fileExtension = format.fileExtension else { return }
 		let directory = destination.deletingLastPathComponent()
 		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -43,7 +43,7 @@ nonisolated enum LibraryConverter {
 		defer { try? FileManager.default.removeItem(at: partial) }
 
 		if let ffmpeg {
-			try await runFFmpeg(ffmpeg, source: source, output: partial, format: format, tags: tags)
+			try await runFFmpeg(ffmpeg, source: source, output: partial, format: format, tags: tags, trackId: trackId)
 		} else if format.needsFFmpeg {
 			throw ConversionError.ffmpegMissing(format)
 		} else {
@@ -58,8 +58,22 @@ nonisolated enum LibraryConverter {
 
 	// MARK: - ffmpeg
 
+	/// The encoder arguments for a format.
+	private static func codecArguments(for format: LibraryFormat) -> [String] {
+		switch format {
+		case .original: []
+		case .flac: ["-c:a", "flac"]
+		case .alac: ["-c:a", "alac", "-f", "ipod"]
+		case .aac256: ["-c:a", "aac", "-b:a", "256k", "-f", "ipod"]
+		case .mp3V0: ["-c:a", "libmp3lame", "-q:a", "0", "-ar", "44100", "-id3v2_version", "3"]
+		case .mp3320: ["-c:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-id3v2_version", "3"]
+		case .opus160: ["-c:a", "libopus", "-b:a", "160k", "-f", "opus"]
+		}
+	}
+
 	/// The arguments for one conversion; separate from running it so a test can check them.
-	static func ffmpegArguments(source: URL, output: URL, format: LibraryFormat, tags: AudioTags, coverFile: URL?) -> [String] {
+	/// `trackId` is written as a tag, so the file says which TIDAL track it is.
+	static func ffmpegArguments(source: URL, output: URL, format: LibraryFormat, tags: AudioTags, coverFile: URL?, trackId: Int? = nil) -> [String] {
 		var arguments = ["-y", "-v", "error", "-nostdin", "-i", source.path]
 		let embedsCover = coverFile != nil && format != .opus160
 		if let coverFile, embedsCover {
@@ -71,26 +85,29 @@ nonisolated enum LibraryConverter {
 		} else {
 			arguments += ["-vn"]
 		}
-		switch format {
-		case .original:
-			break
-		case .flac:
-			arguments += ["-c:a", "flac"]
-		case .alac:
-			arguments += ["-c:a", "alac", "-f", "ipod"]
-		case .aac256:
-			arguments += ["-c:a", "aac", "-b:a", "256k", "-f", "ipod"]
-		case .mp3V0:
-			arguments += ["-c:a", "libmp3lame", "-q:a", "0", "-ar", "44100", "-id3v2_version", "3"]
-		case .mp3320:
-			arguments += ["-c:a", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-id3v2_version", "3"]
-		case .opus160:
-			arguments += ["-c:a", "libopus", "-b:a", "160k", "-f", "opus"]
-		}
+		arguments += codecArguments(for: format)
 		arguments += ["-map_metadata", "-1"]
-		for (key, value) in metadataPairs(for: tags, format: format) {
+		var pairs = metadataPairs(for: tags, format: format)
+		if let trackId { pairs.append(("TIDAL_TRACK_ID", String(trackId))) }
+		for (key, value) in pairs {
 			arguments += ["-metadata", "\(key)=\(value)"]
 		}
+		arguments.append(output.path)
+		return arguments
+	}
+
+	/// The arguments for converting a file that is already tagged: the tags and the cover are
+	/// carried over rather than written again.
+	static func ffmpegArgumentsKeepingTags(source: URL, output: URL, format: LibraryFormat, trackId: Int?) -> [String] {
+		var arguments = ["-y", "-v", "error", "-nostdin", "-i", source.path, "-map", "0:a:0"]
+		if format != .opus160 {
+			arguments += ["-map", "0:v:0?", "-c:v", "copy", "-disposition:v:0", "attached_pic"]
+		} else {
+			arguments += ["-vn"]
+		}
+		arguments += codecArguments(for: format)
+		arguments += ["-map_metadata", "0"]
+		if let trackId { arguments += ["-metadata", "TIDAL_TRACK_ID=\(trackId)"] }
 		arguments.append(output.path)
 		return arguments
 	}
@@ -116,7 +133,7 @@ nonisolated enum LibraryConverter {
 		return pairs
 	}
 
-	private static func runFFmpeg(_ ffmpeg: URL, source: URL, output: URL, format: LibraryFormat, tags: AudioTags) async throws {
+	private static func runFFmpeg(_ ffmpeg: URL, source: URL, output: URL, format: LibraryFormat, tags: AudioTags, trackId: Int?) async throws {
 		var coverFile: URL?
 		if let cover = tags.cover {
 			let file = output.deletingLastPathComponent().appendingPathComponent(".partial-cover-\(UUID().uuidString).jpg")
@@ -125,9 +142,28 @@ nonisolated enum LibraryConverter {
 		}
 		defer { coverFile.map { try? FileManager.default.removeItem(at: $0) } }
 
+		try await run(ffmpeg, arguments: ffmpegArguments(source: source, output: output, format: format, tags: tags, coverFile: coverFile, trackId: trackId))
+	}
+
+	/// Converts a file that already carries its tags, keeping them and the cover.
+	@concurrent
+	static func convertKeepingTags(source: URL, destination: URL, format: LibraryFormat, ffmpeg: URL, trackId: Int?) async throws {
+		guard let fileExtension = format.fileExtension else { return }
+		let directory = destination.deletingLastPathComponent()
+		try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+		let partial = directory.appendingPathComponent(".partial-\(UUID().uuidString).\(fileExtension)")
+		defer { try? FileManager.default.removeItem(at: partial) }
+		try await run(ffmpeg, arguments: ffmpegArgumentsKeepingTags(source: source, output: partial, format: format, trackId: trackId))
+		if FileManager.default.fileExists(atPath: destination.path) {
+			try FileManager.default.removeItem(at: destination)
+		}
+		try FileManager.default.moveItem(at: partial, to: destination)
+	}
+
+	private static func run(_ ffmpeg: URL, arguments: [String]) async throws {
 		let process = Process()
 		process.executableURL = ffmpeg
-		process.arguments = ffmpegArguments(source: source, output: output, format: format, tags: tags, coverFile: coverFile)
+		process.arguments = arguments
 		let errorPipe = Pipe()
 		process.standardError = errorPipe
 		process.standardOutput = FileHandle.nullDevice
