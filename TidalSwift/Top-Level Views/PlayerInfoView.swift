@@ -21,6 +21,10 @@ struct PlayerInfoView: View {
 	/// above that. Below this the full-width transport controls and a readable
 	/// track title no longer fit side by side.
 	private static let compactWidthThreshold: CGFloat = 900
+	/// Below this the bar keeps the track, the transport controls and one overflow menu: the
+	/// volume slider, download indicator and quality badge are what a small window gives up
+	/// first, and the icon buttons fold into the menu.
+	private static let minimalWidthThreshold: CGFloat = 700
 	/// The transport controls when there is room: the 188pt their five glyph
 	/// buttons and the gaps between them need, plus slack at each end.
 	private static let playbackControlsWidth: CGFloat = 260
@@ -31,10 +35,48 @@ struct PlayerInfoView: View {
 	@Environment(TidalSwiftAppModel.self) private var appModel
 	@Environment(PlaybackInfo.self) private var playbackInfo
 
+	/// What the buttons the narrow bar has no room for turn into.
+	private var overflowMenu: some View {
+		Menu {
+			Button("Lyrics") {
+				withAnimation(.easeInOut(duration: 0.3)) {
+					playbackInfo.isNowPlayingExpanded = true
+					playbackInfo.activePanel = .lyrics
+				}
+			}
+			Button(appModel.showQueuePanel ? "Hide Queue" : "Show Queue") {
+				withAnimation {
+					appModel.showQueuePanel.toggle()
+				}
+			}
+			Button(appModel.isMiniplayerOpen ? "Close Miniplayer" : "Open Miniplayer") {
+				appModel.toggleMiniplayer()
+			}
+			Divider()
+			Button("Volume Up") { player.increaseVolume() }
+			Button("Volume Down") { player.decreaseVolume() }
+			Button(playbackInfo.volume == 0 ? "Unmute" : "Mute") { player.toggleMute() }
+			let quality = player.currentQualityString()
+			if !quality.isEmpty {
+				Divider()
+				Text(quality)
+			}
+		} label: {
+			Image(systemName: "ellipsis.circle")
+				.padding(6)
+				.contentShape(Rectangle())
+		}
+		.menuStyle(.borderlessButton)
+		.menuIndicator(.hidden)
+		.fixedSize()
+		.help("More")
+	}
+
 	var body: some View {
 		VStack {
 			GeometryReader { metrics in
 				let isCompact = metrics.size.width < Self.compactWidthThreshold
+				let isMinimal = metrics.size.width < Self.minimalWidthThreshold
 				HStack {
 					HStack {
 						TrackInfoView(player: player, session: session)
@@ -77,9 +119,14 @@ struct PlayerInfoView: View {
 					PlaybackControls(player: player)
 						.frame(width: isCompact ? Self.compactPlaybackControlsWidth : Self.playbackControlsWidth)
 					Spacer()
-					VolumeControl(player: player)
-					Spacer()
-					DownloadIndicator()
+					if !isCompact {
+						VolumeControl(player: player)
+						Spacer()
+						DownloadIndicator()
+					}
+					if isMinimal {
+						overflowMenu
+					} else {
 					#if canImport(AppKit)
 					Image(systemName: "quote.bubble")
 						.padding(6)
@@ -117,9 +164,12 @@ struct PlayerInfoView: View {
 					.help(appModel.isMiniplayerOpen ? "Close Miniplayer" : "Open Miniplayer")
 					.accessibilityLabel("Miniplayer")
 					#endif
+					}
 
-					QualityBadge(text: player.currentQualityString(), tint: .orange)
-						.help("Current Quality")
+					if !isCompact {
+						QualityBadge(text: player.currentQualityString(), tint: .orange)
+							.help("Current Quality")
+					}
 				}
 			}
 			.frame(height: 64)

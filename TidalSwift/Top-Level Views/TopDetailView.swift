@@ -42,6 +42,17 @@ struct TopDetailView: View {
 	@Environment(\.colorScheme) private var colorScheme
 
 	@State private var columnVisibility: NavigationSplitViewVisibility = .all
+	/// The window's measured width, which `LayoutMode` turns into the mode every screen reads.
+	@State private var windowWidth: CGFloat = 1000
+
+	private var layoutMode: LayoutMode {
+		LayoutMode(width: windowWidth)
+	}
+
+	/// The queue docks beside the content only in a wide window; elsewhere it floats over it.
+	private var queueIsDocked: Bool {
+		appModel.showQueuePanel && layoutMode == .wide && !playbackInfo.isNowPlayingExpanded
+	}
 	/// `.searchable` owns the field, so its width cap is applied through AppKit.
 	@State private var searchFieldWidthConstraint: NSLayoutConstraint?
 
@@ -53,7 +64,7 @@ struct TopDetailView: View {
 	/// the widest of them needs about 580pt before its three text columns shrink
 	/// past a few characters. The album and playlist headers want the same: a 100pt
 	/// cover, the text beside it and the 30pt cloud button.
-	private static let detailColumnMinWidth: CGFloat = 580
+	private static let detailColumnMinWidth: CGFloat = 360
 
 	/// The window's minimum content width. Two things set it: the sidebar's 220pt
 	/// minimum plus the detail column's 580 (800), and the player bar, which is
@@ -71,7 +82,7 @@ struct TopDetailView: View {
 	/// this number wrong. The widest today are about fourteen characters
 	/// ("16-bit 44.1kHz", "Dolby Atmos"); a 24-bit master at 176.4 or 352.8 kHz
 	/// prints one longer ("24-bit 176.4kHz") and costs a few points of title.
-	private static let windowMinWidth: CGFloat = 840
+	private static let windowMinWidth: CGFloat = 520
 
 	init(session: Session, player: Player) {
 		self.session = session
@@ -108,7 +119,7 @@ struct TopDetailView: View {
 				HStack(spacing: 0) {
 					NavigationSplitView(columnVisibility: $columnVisibility) {
 						TopView(selection: selectionBinding, session: session)
-							.navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+							.navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 340)
 							// Hides the system sidebar toggle while the drawer covers
 							// the sidebar; `nil` restores it when the drawer closes.
 							.toolbar(removing: playbackInfo.isNowPlayingExpanded ? .sidebarToggle : nil)
@@ -125,7 +136,7 @@ struct TopDetailView: View {
 
 					// Reserves the queue panel's width so the content does not
 					// slide under the overlay below while the drawer is closed.
-					if appModel.showQueuePanel && !playbackInfo.isNowPlayingExpanded {
+					if queueIsDocked {
 						Color.clear.frame(width: 300)
 					}
 				}
@@ -143,7 +154,7 @@ struct TopDetailView: View {
 							removal: .opacity.animation(.easeInOut(duration: 0.15).delay(0.3))
 						))
 				NowPlayingDrawer(session: session, player: player)
-					.padding(.trailing, appModel.showQueuePanel ? 300 : 0)
+					.padding(.trailing, queueIsDocked ? 300 : 0)
 					.animation(nil, value: appModel.showQueuePanel)
 					.transition(.move(edge: .bottom))
 					.zIndex(1)
@@ -172,7 +183,18 @@ struct TopDetailView: View {
 				.environment(\.colorScheme, playerBarColorScheme)
 				.animation(.easeInOut(duration: 0.3), value: playbackInfo.isNowPlayingExpanded)
 		}
-		.frame(minWidth: Self.windowMinWidth, minHeight: 500)
+		.frame(minWidth: Self.windowMinWidth, minHeight: 420)
+		.environment(\.layoutMode, layoutMode)
+		.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+		.onChange(of: layoutMode) { oldMode, newMode in
+			// The sidebar folds away before the content has to give anything up, and returns
+			// when the window grows again. A toggle by the user holds until the mode changes.
+			if newMode == .compact, oldMode != .compact {
+				withAnimation { columnVisibility = .detailOnly }
+			} else if oldMode == .compact, newMode != .compact {
+				withAnimation { columnVisibility = .all }
+			}
+		}
 		.onChange(of: playbackInfo.isNowPlayingExpanded) { _, isExpanded in
 			updateSearchFieldLayout()
 			// Collapsing the drawer always leaves fullscreen, so the window can

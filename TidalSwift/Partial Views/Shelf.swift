@@ -112,15 +112,23 @@ struct Shelf<Item: Identifiable, Content: View>: View {
 	/// before the first measurement (or without `cardsPerPage`) it falls back to
 	/// the fixed `cardWidth` so nothing renders at zero size.
 	private var resolvedCardWidth: CGFloat {
-		guard let cardsPerPage, cardsPerPage > 0, viewportWidth > 0 else { return cardWidth }
+		guard let cardsPerPage = effectiveCardsPerPage, viewportWidth > 0 else { return cardWidth }
 		let available = viewportWidth - 20 - CGFloat(cardsPerPage - 1) * spacing
 		return max(1, available / CGFloat(cardsPerPage))
+	}
+
+	/// `cardsPerPage`, reduced in a narrow window so a card never shrinks below about 150pt:
+	/// four across in a wide window, two in a small one.
+	private var effectiveCardsPerPage: Int? {
+		guard let cardsPerPage, cardsPerPage > 0 else { return nil }
+		guard viewportWidth > 0 else { return cardsPerPage }
+		return min(cardsPerPage, max(2, Int(viewportWidth / 170)))
 	}
 
 	private var slotWidth: CGFloat { resolvedCardWidth + spacing }
 
 	private var pageSize: Int {
-		if let cardsPerPage, cardsPerPage > 0 { return cardsPerPage }
+		if let cardsPerPage = effectiveCardsPerPage { return cardsPerPage }
 		guard viewportWidth > 0, slotWidth > 0 else { return 1 }
 		return max(1, Int(viewportWidth / slotWidth))
 	}
@@ -132,7 +140,7 @@ struct Shelf<Item: Identifiable, Content: View>: View {
 	/// In responsive mode the footprint is derived to fit exactly `cardsPerPage`,
 	/// so the row overflows precisely when there are more items than that.
 	private var overflows: Bool {
-		if let cardsPerPage, cardsPerPage > 0 {
+		if let cardsPerPage = effectiveCardsPerPage {
 			return items.count > cardsPerPage
 		}
 		return CGFloat(items.count) * slotWidth + 20 > viewportWidth + 1
