@@ -105,6 +105,12 @@ struct CollectionPlaylists: View {
 					SortMenu(options: CollectionPlaylistSort.allCases, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedPlaylists,
+						noun: "playlist",
+						isDownloaded: { await session.helpers.offline.isPlaylistOffline(playlist: $0) },
+						download: { await DownloadBatch.playlists($0, session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)
@@ -240,6 +246,12 @@ struct CollectionAlbums: View {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedAlbums,
+						noun: "album",
+						isDownloaded: { await session.helpers.offline.isAlbumOffline(album: $0) },
+						download: { await DownloadBatch.albums($0, session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)
@@ -396,6 +408,12 @@ struct CollectionTracks: View {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption, triggerStyle: .label)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedRows,
+						noun: "track",
+						isDownloaded: { session.helpers.offline.isTrackOffline(track: $0.track) },
+						download: { await DownloadBatch.tracks($0.map(\.track), session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)

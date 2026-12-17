@@ -25,10 +25,10 @@ struct PlayShuffleHeader: View {
 			Button(action: onPlay) {
 				Label("Play", systemImage: "play.fill")
 					.font(.system(size: 13, weight: .semibold))
-					.foregroundColor(.black)
+					.foregroundColor(.white)
 					.padding(.horizontal, 18)
-					.frame(height: 36)
-					.background(Color.white, in: Capsule())
+					.frame(height: 32)
+					.background(Color.accentColor, in: Capsule())
 			}
 			.buttonStyle(.plain)
 
@@ -36,10 +36,10 @@ struct PlayShuffleHeader: View {
 				Button(action: onShuffle) {
 					Label("Shuffle", systemImage: "shuffle")
 						.font(.system(size: 13, weight: .semibold))
-						.foregroundColor(.white)
+						.foregroundColor(.primary)
 						.padding(.horizontal, 18)
-						.frame(height: 36)
-						.background(Color.white.opacity(0.15), in: Capsule())
+						.frame(height: 32)
+						.background(Color.secondary.opacity(0.15), in: Capsule())
 				}
 				.buttonStyle(.plain)
 			}

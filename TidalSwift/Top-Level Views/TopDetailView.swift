@@ -242,6 +242,9 @@ struct TopDetailView: View {
 					}
 					.withoutToolbarSharedBackground()
 				} else {
+					ToolbarItem(id: "refreshButton", placement: .primaryAction) {
+						refreshButton
+					}
 					ToolbarItem(id: "accountButton", placement: .primaryAction) {
 						accountButton
 					}
@@ -294,6 +297,21 @@ struct TopDetailView: View {
 	}
 
 	// MARK: - Toolbar Items
+
+	private var refreshButton: some View {
+		Button {
+			viewState.reloadCurrentView()
+		} label: {
+			if viewState.isReloading {
+				ProgressView()
+					.controlSize(.small)
+			} else {
+				Image(systemName: "arrow.clockwise")
+			}
+		}
+		.help("Refresh (⇧⌘R)")
+		.accessibilityLabel("Refresh")
+	}
 
 	private var accountButton: some View {
 		Button {
@@ -640,6 +658,7 @@ struct DetailView: View {
 					emptyStateView
 				}
 			}
+			.id(viewState.reloadToken)
 		}
 	}
 }

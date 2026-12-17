@@ -67,6 +67,22 @@ extension ViewState {
 		}
 	}
 
+	/// The user asked for fresh data: drops what the page-style screens cached, rebuilds them,
+	/// and refetches the rest. `refreshCurrentView()` alone serves the screens that are
+	/// refreshed in passing (a favourite toggled, an offline change).
+	func reloadCurrentView() {
+		if let path = stack.last?.pageTarget?.path {
+			cache.pages[path] = nil
+		}
+		reloadToken += 1
+		refreshCurrentView()
+	}
+
+	/// Whether the screen on top is fetching, for the toolbar's refresh indicator.
+	var isReloading: Bool {
+		stack.last?.loadingState == .loading
+	}
+
 	// Only replaces if actually different
 	// Also replaces View in History
 	func replaceCurrentView(with view: TidalSwiftView) {

@@ -86,10 +86,10 @@ struct MixPlaylistView: View {
 			} label: {
 				Label(isInCollection ? "Added" : "Add", systemImage: isInCollection ? "heart.fill" : "heart")
 					.font(.system(size: 13, weight: .semibold))
-					.foregroundColor(.white)
+					.foregroundColor(.primary)
 					.padding(.horizontal, 18)
-					.frame(height: 36)
-					.background(Color.white.opacity(0.15), in: Capsule())
+					.frame(height: 32)
+					.background(Color.secondary.opacity(0.15), in: Capsule())
 			}
 			.buttonStyle(.plain)
 			.help(isInCollection ? "Remove from Collection" : "Add to Collection")

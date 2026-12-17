@@ -1453,6 +1453,13 @@ struct TidalSwiftCommands: Commands {
 			.keyboardShortcut("f")
 		}
 
+		CommandGroup(after: .toolbar) {
+			Button("Refresh") {
+				appModel.viewState.reloadCurrentView()
+			}
+			.keyboardShortcut("r", modifiers: [.command, .shift])
+		}
+
 		CommandGroup(after: .newItem) {
 			Button("Download Track") {
 				appModel.downloadTrack()

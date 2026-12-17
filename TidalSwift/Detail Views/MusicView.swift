@@ -8,7 +8,6 @@
 
 import SwiftUI
 import TidalSwiftLib
-import os
 
 /// The three feeds of the Music tab.
 enum MusicTab: String, CaseIterable, Identifiable {
@@ -63,7 +62,13 @@ struct MusicHomeView: View {
 	var onViewAll: ((ViewAllTarget) -> Void)?
 
 	@Environment(ViewState.self) private var viewState
-	@State private var selectedTab: MusicTab = .uploads
+
+	/// The tab lives on `ViewState` so a refresh reloads the feed on screen rather than
+	/// always the first one, and so leaving the Music tab and coming back keeps the choice.
+	private var selectedTab: MusicTab {
+		get { viewState.musicTab }
+		nonmutating set { viewState.musicTab = newValue }
+	}
 
 	var body: some View {
 		ScrollView {
@@ -76,10 +81,6 @@ struct MusicHomeView: View {
 		.onChange(of: selectedTab) { _, tab in
 			guard viewState.cache.homeFeed(for: tab) == nil else { return }
 			viewState.music(tab: tab)
-		}
-		.onAppear {
-			Logger(subsystem: "io.hosh.TidalSwift", category: "magazine")
-				.error("MUSIC VIEW APPEAR selectedTab=\(selectedTab.rawValue, privacy: .public) cached=\(viewState.cache.homeFeed(for: selectedTab) != nil, privacy: .public)")
 		}
 	}
 
