@@ -18,20 +18,8 @@ struct TrackGridItem: View {
 
 	var body: some View {
 		VStack {
-			if let coverUrl = track.album.getCoverUrl(session: session, resolution: 320) {
-				ArtworkImage(url: coverUrl, size: artworkSize, showsShadow: false)
-			} else {
-				ZStack {
-					Rectangle()
-						.foregroundColor(Color.secondary.opacity(0.15))
-						.frame(width: artworkSize, height: artworkSize)
-					Text(track.title)
-						.foregroundColor(.primary)
-						.multilineTextAlignment(.center)
-						.lineLimit(5)
-						.frame(width: artworkSize)
-				}
-			}
+			artwork
+				.hoverPlayButton(artworkSize: artworkSize, action: play)
 			HStack {
 				Text(track.title)
 				if let version = track.version {
@@ -62,6 +50,24 @@ struct TrackGridItem: View {
 		.accessibilityAction(.default, play)
 		.contextMenu {
 			TrackContextMenu(track: track, session: session, player: player)
+		}
+	}
+
+	@ViewBuilder
+	private var artwork: some View {
+		if let coverUrl = track.album.getCoverUrl(session: session, resolution: 320) {
+			ArtworkImage(url: coverUrl, size: artworkSize, showsShadow: false)
+		} else {
+			ZStack {
+				Rectangle()
+					.foregroundColor(Color.secondary.opacity(0.15))
+					.frame(width: artworkSize, height: artworkSize)
+				Text(track.title)
+					.foregroundColor(.primary)
+					.multilineTextAlignment(.center)
+					.lineLimit(5)
+					.frame(width: artworkSize)
+			}
 		}
 	}
 

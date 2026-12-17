@@ -173,7 +173,14 @@ struct ArtistView: View {
 					  session: session, player: player,
 					  source: artist.map { QueueSource(type: .artist, title: $0.name, id: String($0.id)) })
 		}
-		.frame(height: 155)
+	}
+
+	/// Plays the artist's top tracks, the list shown below, in order or shuffled.
+	private func playTopTracks(shuffled: Bool) {
+		let tracks = topTracks.map(\.track)
+		guard !tracks.isEmpty else { return }
+		player.playbackInfo.shuffle = shuffled
+		player.add(tracks: tracks, .now, source: artist.map { QueueSource(type: .artist, title: $0.name, id: String($0.id)) })
 	}
 
 	func bottomSection(_ artist: Artist) -> some View {

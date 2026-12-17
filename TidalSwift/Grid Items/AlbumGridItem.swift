@@ -85,6 +85,7 @@ struct AlbumGridItem: View {
 						.padding(5)
 				}
 			}
+			.hoverPlayButton(artworkSize: artworkSize, action: play)
 			HStack {
 				Text(album.title)
 					.lineLimit(1)
