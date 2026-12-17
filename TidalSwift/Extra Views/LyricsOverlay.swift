@@ -25,6 +25,10 @@ struct LyricsOverlayView: View {
 	@State private var resolver: LyricsResolver
 	@State private var lines: [LyricLine] = []
 	@State private var hasLyrics = false
+	@State private var window: NSWindow?
+	/// Where the window and the pointer were when the drag began; the window follows the pointer's
+	/// travel from there.
+	@State private var dragStart: (origin: NSPoint, pointer: NSPoint)?
 
 	init(session: Session, onClose: @escaping () -> Void) {
 		self.session = session
@@ -91,12 +95,31 @@ struct LyricsOverlayView: View {
 		.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 		.animation(.easeInOut(duration: 0.25), value: currentIndex)
 		.environment(\.colorScheme, .dark)
+		.background(WindowReader { window = $0 })
+		.gesture(moveGesture)
 		.contextMenu {
 			Button("Hide Lyrics Overlay", action: onClose)
 		}
 		.task(id: "\(track?.id ?? -1)#\(useLRCLIBFallback)") {
 			await load()
 		}
+	}
+
+	/// Moves the whole card with a drag anywhere on it. Done by hand because a SwiftUI hosting view
+	/// does not take part in AppKit's own background dragging.
+	private var moveGesture: some Gesture {
+		DragGesture(minimumDistance: 2, coordinateSpace: .global)
+			.onChanged { _ in
+				guard let window else { return }
+				let pointer = NSEvent.mouseLocation
+				let start = dragStart ?? (window.frame.origin, pointer)
+				dragStart = start
+				window.setFrameOrigin(NSPoint(
+					x: start.origin.x + pointer.x - start.pointer.x,
+					y: start.origin.y + pointer.y - start.pointer.y
+				))
+			}
+			.onEnded { _ in dragStart = nil }
 	}
 
 	private func lyricsStateText(for track: Track) -> String {
@@ -116,11 +139,50 @@ struct LyricsOverlayView: View {
 	}
 }
 
+/// Hands back the window a SwiftUI view ended up in.
+private struct WindowReader: NSViewRepresentable {
+	let onWindow: (NSWindow?) -> Void
+
+	func makeNSView(context: Context) -> NSView {
+		let view = NSView()
+		DispatchQueue.main.async { onWindow(view.window) }
+		return view
+	}
+
+	func updateNSView(_ nsView: NSView, context: Context) {
+		DispatchQueue.main.async { onWindow(nsView.window) }
+	}
+}
+
+/// A hosting view that lets a drag anywhere on it move the window. `isMovableByWindowBackground`
+/// alone does nothing here: it asks each view whether a click may start a move, and a SwiftUI
+/// hosting view answers no.
+final class DraggableHostingView<Content: View>: NSHostingView<Content> {
+	override var mouseDownCanMoveWindow: Bool { true }
+
+	required init(rootView: Content) {
+		super.init(rootView: rootView)
+		// The panel's size is the user's, and is saved. Left to its defaults the hosting view
+		// resizes the window to whatever the lyric line currently needs.
+		sizingOptions = []
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) {
+		fatalError("init(coder:) has not been implemented")
+	}
+}
+
 /// Owns the overlay's panel. One instance lives for the app's lifetime; showing and hiding
-/// only orders the same panel in and out, so it keeps the position the user dragged it to.
+/// only orders the same panel in and out, so it keeps the position the user dragged it to. The
+/// frame is also written to the defaults, so it survives a relaunch.
 @MainActor
 final class LyricsOverlayController {
+	private static let frameKey = "LyricsOverlayFrame"
+	private static let defaultSize = NSSize(width: 640, height: 120)
+
 	private var panel: NSPanel?
+	private var observers: [NSObjectProtocol] = []
 	private let makeContent: () -> NSView
 
 	init(makeContent: @escaping () -> NSView) {
@@ -143,7 +205,7 @@ final class LyricsOverlayController {
 
 	private func makePanel() -> NSPanel {
 		let panel = NSPanel(
-			contentRect: NSRect(x: 0, y: 0, width: 640, height: 120),
+			contentRect: NSRect(origin: .zero, size: Self.defaultSize),
 			styleMask: [.borderless, .nonactivatingPanel, .resizable],
 			backing: .buffered,
 			defer: false
@@ -158,14 +220,35 @@ final class LyricsOverlayController {
 		panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 		panel.minSize = NSSize(width: 320, height: 90)
 		panel.contentView = makeContent()
-		// An autosave name restores the position the user chose; the first time, the panel
-		// sits near the bottom of the screen where subtitles usually are.
-		if !panel.setFrameUsingName("LyricsOverlay") {
-			if let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame {
-				panel.setFrameOrigin(NSPoint(x: visible.midX - 320, y: visible.minY + 90))
+		panel.setFrame(initialFrame(), display: false)
+
+		// A move or a resize is saved as it ends, which is as often as the frame needs writing.
+		for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+			observers.append(NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak panel] _ in
+				MainActor.assumeIsolated {
+					guard let panel else { return }
+					UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: Self.frameKey)
+				}
+			})
+		}
+		return panel
+	}
+
+	/// The saved frame when it still lands on a screen, otherwise near the bottom of the main
+	/// screen where subtitles usually are.
+	private func initialFrame() -> NSRect {
+		if let saved = UserDefaults.standard.string(forKey: Self.frameKey) {
+			let frame = NSRectFromString(saved)
+			if frame.width >= 320, frame.height >= 90, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+				return frame
 			}
 		}
-		panel.setFrameAutosaveName("LyricsOverlay")
-		return panel
+		let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+		return NSRect(
+			x: visible.midX - Self.defaultSize.width / 2,
+			y: visible.minY + 90,
+			width: Self.defaultSize.width,
+			height: Self.defaultSize.height
+		)
 	}
 }

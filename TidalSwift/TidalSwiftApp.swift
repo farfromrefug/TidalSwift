@@ -522,7 +522,7 @@ final class TidalSwiftAppModel {
 			})
 			.environment(self.player.playbackInfo)
 			.environment(self.player.queueInfo)
-			return NSHostingView(rootView: view)
+			return DraggableHostingView(rootView: view)
 		}
 		lyricsOverlayController = overlayController
 		if isLyricsOverlayVisible {

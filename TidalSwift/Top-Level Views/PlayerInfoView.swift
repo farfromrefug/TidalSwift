@@ -85,7 +85,8 @@ struct PlayerInfoView: View {
 						let track = queueInfo.queue[queueInfo.currentIndex].track
 						FavoriteButton(track: track, session: session, hitPadding: 6)
 
-						Menu {
+						if !isMinimal {
+							Menu {
 								TrackContextMenu(track: track, session: session, player: player)
 							} label: {
 								Image(systemName: "ellipsis")
@@ -96,6 +97,7 @@ struct PlayerInfoView: View {
 							.menuIndicator(.hidden)
 							.fixedSize()
 							.help("More Actions")
+						}
 						}
 
 						Spacer()
@@ -114,7 +116,7 @@ struct PlayerInfoView: View {
 					// outranks the fixed pieces and would crush the content-sized
 					// quality badge to nothing instead, leaving a wide title beside an
 					// invisible badge.
-					.frame(minWidth: 0, maxWidth: max(0, metrics.size.width / 2 - 100))
+					.frame(minWidth: 0, maxWidth: max(0, isMinimal ? metrics.size.width - Self.compactPlaybackControlsWidth - 100 : metrics.size.width / 2 - 100))
 
 					PlaybackControls(player: player)
 						.frame(width: isCompact ? Self.compactPlaybackControlsWidth : Self.playbackControlsWidth)
