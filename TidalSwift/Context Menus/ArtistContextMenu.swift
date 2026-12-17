@@ -125,6 +125,16 @@ struct ArtistContextMenu: View {
 						Text("Copy URL")
 					}
 				}
+				Divider()
+				if BlockedContent.shared.isArtistBlocked(artist.id) {
+					Button("Unblock Artist") {
+						BlockedContent.shared.unblock(.init(kind: .artist, itemId: artist.id, name: artist.name))
+					}
+				} else {
+					Button("Block Artist") {
+						BlockedContent.shared.block(.init(kind: .artist, itemId: artist.id, name: artist.name))
+					}
+				}
 			}
 		}
 		.task(id: artist.id) {

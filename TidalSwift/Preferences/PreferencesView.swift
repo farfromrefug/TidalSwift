@@ -73,6 +73,10 @@ private struct PlaybackPreferencesTab: View {
 	@State private var offlineQuality: AudioQuality?
 	/// Streaming is what a user usually changes, so it is the default.
 	@State private var qualityTarget: QualityTarget = .stream
+	@AppStorage(AppPreferences.autoplayKey) private var autoplay = true
+	@AppStorage(AppPreferences.normalizeVolumeKey) private var normalizeVolume = false
+	@AppStorage(AppPreferences.outputDeviceKey) private var outputDeviceUID = ""
+	@State private var outputDevices: [AudioOutputDevice] = []
 
 	var body: some View {
 		Form {
@@ -175,41 +179,48 @@ private struct PlaybackPreferencesTab: View {
 			}
 
 			Section("Playback") {
-				Toggle(isOn: .constant(false)) {
+				Toggle(isOn: $normalizeVolume) {
 					VStack(alignment: .leading) {
 						Text("Normalize volume")
-							.foregroundStyle(.secondary)
-						Text("Set the same volume level for all tracks.")
+						Text("Plays loud tracks a little quieter so every track sits at a similar level, using each track's ReplayGain.")
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
 				}
-				.disabled(true)
 
-				Picker(selection: .constant(0)) {
-					Text("System Default").tag(0)
+				Picker(selection: $outputDeviceUID) {
+					Text("System Default").tag("")
+					ForEach(outputDevices) { device in
+						Text(device.name).tag(device.uid)
+					}
+					// A stored device that is unplugged stays selectable, so the choice is not lost.
+					if !outputDeviceUID.isEmpty, !outputDevices.contains(where: { $0.uid == outputDeviceUID }) {
+						Text("Unavailable device").tag(outputDeviceUID)
+					}
 				} label: {
-					Text("Sound output")
-						.foregroundStyle(.secondary)
+					VStack(alignment: .leading) {
+						Text("Sound output")
+						Text("Where TidalSwift plays. Falls back to the system default when the device is not connected.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
 				}
-				.disabled(true)
 
-				Toggle(isOn: .constant(false)) {
+				Toggle(isOn: $autoplay) {
 					VStack(alignment: .leading) {
 						Text("Autoplay")
-							.foregroundStyle(.secondary)
-						Text("Keep playing similar content when your queue ends.")
+						Text("Keep playing similar tracks when your queue ends.")
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
 				}
-				.disabled(true)
 			}
 		}
 		.formStyle(.grouped)
 		.task {
 			await appModel.loadHighestSoundQuality()
 			cacheUsageBytes = PlaybackCache.usageBytes()
+			outputDevices = AudioOutputDevice.all()
 		}
 	}
 

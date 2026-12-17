@@ -52,6 +52,60 @@ class Player {
 
 		observeVolume()
 		observeShuffle()
+		observeAudioSettings()
+		applyAudioSettings()
+	}
+
+	// MARK: Audio settings
+
+	/// What the current track's ReplayGain does to the volume, when normalizing. Only ever
+	/// quieter: `AVPlayer.volume` cannot go above 1, and a gain above 0 dB would clip.
+	private var normalizationFactor: Float = 1
+	@ObservationIgnored private var settingsObserver: NSObjectProtocol?
+
+	/// Re-reads the settings the player owns whenever any default changes, which is how a
+	/// toggle in Settings reaches a track that is already playing.
+	private func observeAudioSettings() {
+		settingsObserver = NotificationCenter.default.addObserver(
+			forName: UserDefaults.didChangeNotification,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			MainActor.assumeIsolated {
+				self?.applyAudioSettings()
+			}
+		}
+	}
+
+	private func applyAudioSettings() {
+		let uid = AppPreferences.outputDeviceUID
+		// A device that has been unplugged leaves the stored UID dangling; the system default
+		// is better than silence.
+		let target: String? = (!uid.isEmpty && AudioOutputDevice.all().contains { $0.uid == uid }) ? uid : nil
+		if avPlayer.audioOutputDeviceUniqueID != target {
+			avPlayer.audioOutputDeviceUniqueID = target
+		}
+		updateNormalization(for: queueInfo.currentItem?.track)
+	}
+
+	private func updateNormalization(for track: Track?) {
+		var factor: Float = 1
+		if AppPreferences.normalizeVolume, let track, track.replayGain < 0 {
+			factor = powf(10, track.replayGain / 20)
+		}
+		guard factor != normalizationFactor else { return }
+		normalizationFactor = factor
+		avPlayer.volume = playbackInfo.volume * normalizationFactor
+	}
+
+	/// Tracks the user has turned away: blocked artists and tracks, and explicit ones when
+	/// they are switched off. Unlike an unstreamable track these are skipped on purpose.
+	func isBlocked(_ track: Track) -> Bool {
+		let blocked = BlockedContent.shared
+		if blocked.isTrackBlocked(track.id) || track.artists.contains(where: { blocked.isArtistBlocked($0.id) }) {
+			return true
+		}
+		return track.explicit && !AppPreferences.allowExplicit
 	}
 
 	// MARK: Prefetching
@@ -181,7 +235,7 @@ class Player {
 
 		queueInfo.currentIndex -= 1
 		let track = queueInfo.queue[queueInfo.currentIndex].track
-		if track.streamReady {
+		if track.streamReady && !isBlocked(track) {
 			avSetItem(from: track, resumeAfterSet: playbackInfo.pauseAfter ? false : resumeAfterSet)
 		} else {
 			print("Not possible to stream \(track.title)")
@@ -212,6 +266,9 @@ class Player {
 		if queueInfo.currentIndex >= queueInfo.queue.count - 1 {
 			if playbackInfo.repeatState == .all {
 				queueInfo.currentIndex = 0
+			} else if AppPreferences.autoplayEnabled, !queueInfo.queue.isEmpty {
+				continueWithSimilarTracks(resumeAfterSet: resumeAfterSet)
+				return
 			} else {
 				pause()
 				seek(to: 0)
@@ -220,7 +277,7 @@ class Player {
 		} else {
 			queueInfo.currentIndex += 1
 		}
-		if queueInfo.queue[queueInfo.currentIndex].track.streamReady {
+		if queueInfo.queue[queueInfo.currentIndex].track.streamReady && !isBlocked(queueInfo.queue[queueInfo.currentIndex].track) {
 			avSetItem(from: queueInfo.queue[queueInfo.currentIndex].track, resumeAfterSet: playbackInfo.pauseAfter ? false : resumeAfterSet)
 		} else {
 			let track = queueInfo.queue[queueInfo.currentIndex].track
@@ -231,6 +288,40 @@ class Player {
 
 		if playbackInfo.pauseAfter {
 			pause()
+		}
+	}
+
+	// MARK: Autoplay
+
+	@ObservationIgnored private var isFetchingAutoplay = false
+
+	/// The queue has run out: append tracks similar to the last one and keep going, the way
+	/// TIDAL's "Autoplay" does. Ends the way an exhausted queue always did when nothing
+	/// similar can be found or the queue changed while the lookup ran.
+	private func continueWithSimilarTracks(resumeAfterSet: Bool) {
+		guard !isFetchingAutoplay, let seed = queueInfo.queue.last?.track else { return }
+		isFetchingAutoplay = true
+		let loadID = itemLoadID
+		Task {
+			defer { isFetchingAutoplay = false }
+			var candidates = await session.trackSimilar(trackId: seed.id) ?? []
+			if candidates.isEmpty {
+				candidates = await seed.radio(session: session) ?? []
+			}
+			// A newer play, a cleared queue or an added track means the lookup answers a
+			// question nobody is asking any more.
+			guard loadID == itemLoadID, queueInfo.queue.last?.track.id == seed.id else { return }
+			let known = Set(queueInfo.queue.map(\.track.id) + queueInfo.history.map(\.track.id))
+			let fresh = candidates.filter { !known.contains($0.id) && !$0.isUnavailable && $0.streamReady && !isBlocked($0) }
+			guard !fresh.isEmpty else {
+				print("[PLAYBACK] autoplay found nothing to add after \(seed.title)")
+				pause()
+				seek(to: 0)
+				return
+			}
+			print("[PLAYBACK] autoplay appends \(min(fresh.count, 20)) tracks similar to \(seed.title)")
+			addLast(tracks: Array(fresh.prefix(20)), source: queueInfo.source)
+			advance(resumeAfterSet: resumeAfterSet)
 		}
 	}
 
@@ -282,6 +373,7 @@ class Player {
 		}
 		let shouldResume = resumeAfterSet ?? playbackInfo.playing
 		pause()
+		updateNormalization(for: track)
 
 		if track.isUnavailable {
 			print("[PLAYBACK] avSetItem(): track unavailable - title: \(track.title), id: \(track.id), streamReady: \(track.streamReady), audioModes: \(String(describing: track.audioModes)), failedItems: \(failedItems), queueCount: \(queueInfo.queue.count)")
@@ -538,11 +630,11 @@ class Player {
 	func add(tracks: [Track], _ when: When, playAt index: Int = 0, source: QueueSource? = nil) {
 		failedItems = 0
 		let safeIndex = min(max(index, 0), tracks.count)
-		let unavailableCount = tracks[0..<safeIndex].filter(\.isUnavailable).count
+		let unavailableCount = tracks[0..<safeIndex].filter { $0.isUnavailable || isBlocked($0) }.count
 		let newIndex = safeIndex - unavailableCount
 		print("New Index: \(newIndex), index: \(index), \(unavailableCount)")
 
-		let tracks = tracks.filter { !$0.isUnavailable }
+		let tracks = tracks.filter { !$0.isUnavailable && !isBlocked($0) }
 		if when == .now {
 			addNow(tracks: tracks, playAt: newIndex, source: source)
 			play(atIndex: newIndex)
@@ -713,7 +805,7 @@ class Player {
 	// MARK: Volume
 
 	func setVolume(to volume: Float) {
-		avPlayer.volume = volume
+		avPlayer.volume = volume * normalizationFactor
 	}
 
 	func increaseVolume() {

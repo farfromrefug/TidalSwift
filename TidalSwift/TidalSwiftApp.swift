@@ -17,12 +17,16 @@ import UpdateNotification
 struct TidalSwiftApp: App {
 	@State private var appModel = TidalSwiftAppModel()
 	@Environment(\.scenePhase) private var scenePhase
+	@Environment(\.openWindow) private var openWindow
+	@AppStorage(AppPreferences.showMenuBarIconKey) private var showMenuBarIcon = true
 	#if canImport(AppKit)
 	@NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 	#endif
 
 	var body: some Scene {
-		WindowGroup("TidalSwift") {
+		// One main window rather than a group of them: the menu bar item and the Dock reopen it by
+		// id, and asking for it while it is open brings it forward instead of making a second.
+		Window("TidalSwift", id: "main") {
 			ContentView(
 				loginInfo: appModel.loginInfo,
 				playlistEditingValues: appModel.playlistEditingValues,
@@ -41,6 +45,7 @@ struct TidalSwiftApp: App {
 			.onAppear {
 				#if canImport(AppKit)
 				appDelegate.appModel = appModel
+				appModel.openMainWindow = { openWindow(id: "main") }
 				#endif
 				appModel.startupIfNeeded()
 			}
@@ -68,6 +73,15 @@ struct TidalSwiftApp: App {
 			PreferencesView()
 				.environment(appModel)
 		}
+
+		// The tray: playback controls and the lyrics overlay stay within reach when the window is
+		// closed, and with the Dock icon hidden this is the only way back in.
+		MenuBarExtra(isInserted: $showMenuBarIcon) {
+			MenuBarMenu(appModel: appModel)
+		} label: {
+			Image(systemName: appModel.player.playbackInfo.playing ? "waveform" : "music.note")
+		}
+		.menuBarExtraStyle(.menu)
 		#endif
 	}
 }
@@ -237,6 +251,12 @@ final class TidalSwiftAppModel {
 	/// on a queue or index change, so the command disagreed with the library.
 	@ObservationIgnored private var favoriteAlbumObserver: NSObjectProtocol?
 
+	/// Set by the main scene once it exists, so the model can bring the window back.
+	@ObservationIgnored var openMainWindow: (() -> Void)?
+	/// Mirrors the stored choice so the tray menu and the View menu agree.
+	var isLyricsOverlayVisible = UserDefaults.standard.bool(forKey: AppPreferences.lyricsOverlayKey)
+	@ObservationIgnored private var lyricsOverlayController: LyricsOverlayController?
+
 	var trackIsFavorite = false
 	var albumIsFavorite = false
 	var showQueuePanel = false
@@ -392,9 +412,16 @@ final class TidalSwiftAppModel {
 
 	private func quitIfLastWindow(closing closingWindow: NSWindow?) {
 		guard !isTerminating else { return }
-		// The closing window still counts as visible, so ignore it and look for another.
-		let hasOtherVisibleWindow = NSApp.windows.contains { $0.isVisible && $0 !== closingWindow }
-		if !hasOtherVisibleWindow {
+		// The closing window still counts as visible, so ignore it and look for another. Only
+		// windows that can be main count: the lyrics overlay, the menu bar item's own window
+		// and sheets are visible without being somewhere to keep using the app.
+		let hasOtherVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0 !== closingWindow }
+		guard !hasOtherVisibleWindow else { return }
+		if keepsRunningWithoutWindow {
+			if AppPreferences.hideDockIcon {
+				NSApp.setActivationPolicy(.accessory)
+			}
+		} else {
 			quit()
 		}
 	}
@@ -456,6 +483,57 @@ final class TidalSwiftAppModel {
 		}
 		miniplayerWindowController = miniplayerController
 		registerMainWindowKeyObserver()
+
+		let overlayController = LyricsOverlayController { [weak self] in
+			guard let self else { return NSView() }
+			let view = LyricsOverlayView(session: self.session, onClose: { [weak self] in
+				self?.setLyricsOverlay(false)
+			})
+			.environment(self.player.playbackInfo)
+			.environment(self.player.queueInfo)
+			return NSHostingView(rootView: view)
+		}
+		lyricsOverlayController = overlayController
+		if isLyricsOverlayVisible {
+			overlayController.show()
+		}
+	}
+
+	// MARK: Lyrics overlay
+
+	func setLyricsOverlay(_ visible: Bool) {
+		isLyricsOverlayVisible = visible
+		UserDefaults.standard.set(visible, forKey: AppPreferences.lyricsOverlayKey)
+		if visible {
+			lyricsOverlayController?.show()
+		} else {
+			lyricsOverlayController?.hide()
+		}
+	}
+
+	func toggleLyricsOverlay() {
+		setLyricsOverlay(!isLyricsOverlayVisible)
+	}
+
+	// MARK: Menu bar mode
+
+	/// Whether closing the window leaves the app running. Only honoured while the menu bar item
+	/// is there, because without it nothing would lead back to the app.
+	private var keepsRunningWithoutWindow: Bool {
+		AppPreferences.showMenuBarIcon && AppPreferences.keepRunningInMenuBar
+	}
+
+	/// Brings the main window back, restoring the Dock icon if it was hidden.
+	func showMainWindow() {
+		NSApp.setActivationPolicy(.regular)
+		NSApp.activate(ignoringOtherApps: true)
+		openMainWindow?()
+	}
+
+	func showSettings(openSettings: () -> Void) {
+		NSApp.setActivationPolicy(.regular)
+		NSApp.activate(ignoringOtherApps: true)
+		openSettings()
 	}
 
 	func closeAllSecondaryWindows() {
@@ -1433,6 +1511,11 @@ struct TidalSwiftCommands: Commands {
 				}
 			}
 			.keyboardShortcut("p", modifiers: .command)
+			Toggle("Lyrics Overlay", isOn: Binding(
+				get: { appModel.isLyricsOverlayVisible },
+				set: { _ in appModel.toggleLyricsOverlay() }
+			))
+			.keyboardShortcut("l", modifiers: [.command, .option])
 			Button("Playback History") {
 				guard !KeyboardGuard.isTextEntryActive else { return }
 				appModel.showPlaybackHistoryWindow()
@@ -1494,3 +1577,65 @@ struct TidalSwiftCommands: Commands {
 		.disabled(!appModel.isAudioQualityAvailable(quality))
 	}
 }
+
+#if canImport(AppKit)
+/// The menu behind the menu bar item.
+struct MenuBarMenu: View {
+	var appModel: TidalSwiftAppModel
+
+	@Environment(\.openSettings) private var openSettings
+
+	private var track: Track? {
+		appModel.player.queueInfo.currentItem?.track
+	}
+
+	var body: some View {
+		if let track {
+			Text(track.title)
+			Text(track.artists.formArtistString())
+		} else {
+			Text("Nothing playing")
+		}
+
+		Divider()
+
+		Button(appModel.player.playbackInfo.playing ? "Pause" : "Play") {
+			appModel.togglePlay()
+		}
+		.disabled(!appModel.hasCurrentTrack)
+		Button("Next") {
+			appModel.next()
+		}
+		.disabled(!appModel.hasCurrentTrack)
+		Button("Previous") {
+			appModel.previous()
+		}
+		.disabled(!appModel.hasCurrentTrack)
+
+		Divider()
+
+		Toggle("Lyrics Overlay", isOn: Binding(
+			get: { appModel.isLyricsOverlayVisible },
+			set: { appModel.setLyricsOverlay($0) }
+		))
+
+		Divider()
+
+		Button("Show TidalSwift") {
+			appModel.showMainWindow()
+		}
+		Button(appModel.isMiniplayerOpen ? "Close Miniplayer" : "Open Miniplayer") {
+			appModel.toggleMiniplayer()
+		}
+		Button("Settings…") {
+			appModel.showSettings { openSettings() }
+		}
+
+		Divider()
+
+		Button("Quit TidalSwift") {
+			appModel.quit()
+		}
+	}
+}
+#endif

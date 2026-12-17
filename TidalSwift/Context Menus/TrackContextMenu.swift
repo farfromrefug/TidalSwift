@@ -209,6 +209,15 @@ struct TrackContextMenu: View {
 					} label: {
 						Text("Copy URL")
 					}
+					if BlockedContent.shared.isTrackBlocked(track.id) {
+						Button("Unblock Track") {
+							BlockedContent.shared.unblock(.init(kind: .track, itemId: track.id, name: track.title))
+						}
+					} else {
+						Button("Block Track") {
+							BlockedContent.shared.block(.init(kind: .track, itemId: track.id, name: track.title))
+						}
+					}
 				}
 			}
 		}
