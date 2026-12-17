@@ -58,9 +58,28 @@ struct MixPlaylistView: View {
 					TrackList(wrappedTracks: tracks.wrapped(), showCover: true, showAlbumTrackNumber: false,
 							  showArtist: true, showAlbum: true, playlist: nil,
 							  session: session, player: player,
-							  source: QueueSource(type: .mix, title: mix.title, id: mix.id))
-				}
-				Spacer(minLength: 0)
+							source: QueueSource(type: .mix, title: mix.title, id: mix.id))
+							} else if let mix = viewState.stack.last?.mix {
+							// Without tracks there is nothing to list, but the page must still say why.
+							Text(mix.title)
+								.font(.title)
+								.padding(.horizontal, 20)
+								.padding(.top, 10)
+							if viewState.stack.last?.loadingState == .error {
+								ContentUnavailableView {
+									Label("Couldn't Load Mix", systemImage: "wifi.exclamationmark")
+								} description: {
+									Text("Check your internet connection, then try again.")
+								} actions: {
+									Button("Try Again") { viewState.reloadCurrentView() }
+								}
+								.frame(maxWidth: .infinity, minHeight: 240)
+							} else {
+								FullscreenLoadingSpinner(.loading)
+									.frame(maxWidth: .infinity, minHeight: 240)
+							}
+							}
+							Spacer(minLength: 0)
 			}
 		}
 		.task(id: viewState.stack.last?.mix?.id) {
@@ -114,6 +133,7 @@ struct MixPlaylistView: View {
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, 20)
+		.padding(.bottom, 12)
 	}
 
 	private func play(_ mix: MixesItem) {

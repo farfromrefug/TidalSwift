@@ -38,9 +38,10 @@ extension Session {
 	public func collectionMixItems(mixId: String) async -> [Track]? {
 		let url = URL(string: "\(AuthInformation.APILocation)/mixes/\(mixId)/items")!
 		do {
-			let response: Tracks = try await get(url: url, parameters: sessionParameters)
+			let response: MixItemsPage = try await get(url: url, parameters: sessionParameters)
 			return response.items
 		} catch {
+			print("Mix \(mixId): couldn't read its items: \(error)")
 			return nil
 		}
 	}
