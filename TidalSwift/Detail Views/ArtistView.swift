@@ -65,10 +65,15 @@ struct ArtistView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					headerSection(artist, viewState: viewState)
 						.padding(.bottom)
-					topTrackSection()
-					Divider()
-						.padding(.bottom)
-					bottomSection(artist)
+					// The divider between the two panes drags, so a long list of top tracks or a long
+					// discography can each be given the room it needs.
+					VSplitView {
+						topTrackSection()
+							.frame(minHeight: 120, idealHeight: 340)
+						bottomSection(artist)
+							.padding(.top, 8)
+							.frame(minHeight: 220)
+					}
 				}
 			} else {
 				Text("Couldn't load Artist")
@@ -158,6 +163,9 @@ struct ArtistView: View {
 						.buttonStyle(.plain)
 					}
 				}
+				PlayShuffleHeader(onPlay: { playTopTracks(shuffled: false) },
+					onShuffle: { playTopTracks(shuffled: true) })
+					.disabled(topTracks.isEmpty)
 			}
 			Spacer(minLength: 0)
 				.layoutPriority(-1)

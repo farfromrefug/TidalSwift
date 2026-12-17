@@ -24,7 +24,7 @@ struct PlayerInfoView: View {
 	/// Below this the bar keeps the track, the transport controls and one overflow menu: the
 	/// volume slider, download indicator and quality badge are what a small window gives up
 	/// first, and the icon buttons fold into the menu.
-	private static let minimalWidthThreshold: CGFloat = 700
+	private static let minimalWidthThreshold: CGFloat = 760
 	/// The transport controls when there is room: the 188pt their five glyph
 	/// buttons and the gaps between them need, plus slack at each end.
 	private static let playbackControlsWidth: CGFloat = 260
@@ -119,8 +119,10 @@ struct PlayerInfoView: View {
 					PlaybackControls(player: player)
 						.frame(width: isCompact ? Self.compactPlaybackControlsWidth : Self.playbackControlsWidth)
 					Spacer()
-					if !isCompact {
+					if !isMinimal {
 						VolumeControl(player: player)
+					}
+					if !isCompact {
 						Spacer()
 						DownloadIndicator()
 					}

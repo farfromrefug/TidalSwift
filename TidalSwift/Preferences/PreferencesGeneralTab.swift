@@ -187,6 +187,10 @@ struct PreferencesGeneralTab: View {
 							Text(launchAtLoginError)
 								.font(.caption)
 								.foregroundStyle(.red)
+						} else if SMAppService.mainApp.status == .requiresApproval {
+							Text("Approve TidalSwift in System Settings ▸ General ▸ Login Items to finish turning this on.")
+								.font(.caption)
+								.foregroundStyle(.orange)
 						} else {
 							Text("Open TidalSwift automatically after you log into the computer")
 								.font(.caption)

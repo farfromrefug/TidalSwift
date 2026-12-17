@@ -91,6 +91,25 @@ struct TidalSwiftApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 	weak var appModel: TidalSwiftAppModel?
 
+	/// Whether the app outlives its window is `TidalSwiftAppModel.quitIfLastWindow`'s call, which
+	/// knows about the menu bar mode; the system's own answer would quit before it is asked.
+	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+		false
+	}
+
+	/// A click on the Dock icon, or opening the app again, while no window is up.
+	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+		if !flag {
+			appModel?.showMainWindow()
+		}
+		return true
+	}
+
+	/// With the window closed its view is gone, so nothing in the scene can save state on quit.
+	func applicationWillTerminate(_ notification: Notification) {
+		appModel?.prepareForTermination()
+	}
+
 	@objc func copy(_ sender: Any?) {
 		guard let url = appModel?.viewState.currentShareUrl else { return }
 		Pasteboard.copy(string: url.absoluteString)
@@ -223,6 +242,7 @@ final class TidalSwiftAppModel {
 	private var playbackHistoryViewController: NSWindowController?
 	private var miniplayerWindowController: MiniplayerWindowController?
 	private var spaceKeyMonitor: Any?
+	private var unreachableAppObserver: NSObjectProtocol?
 	/// The app's main content window, hidden while the miniplayer is shown.
 	private var mainWindow: NSWindow?
 	/// Closes the miniplayer when the main window becomes key again.
@@ -359,6 +379,15 @@ final class TidalSwiftAppModel {
 		#if canImport(AppKit)
 		initSecondaryWindows()
 		registerCloseLastWindowBehavior()
+		unreachableAppObserver = NotificationCenter.default.addObserver(
+			forName: UserDefaults.didChangeNotification,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			MainActor.assumeIsolated {
+				self?.restoreAccessIfUnreachable()
+			}
+		}
 		registerSpaceKeyMonitor()
 		registerTidalLinkHandlerAtLaunch()
 		updateCheck(showNoUpdatesAlert: false)
@@ -415,7 +444,9 @@ final class TidalSwiftAppModel {
 		// The closing window still counts as visible, so ignore it and look for another. Only
 		// windows that can be main count: the lyrics overlay, the menu bar item's own window
 		// and sheets are visible without being somewhere to keep using the app.
-		let hasOtherVisibleWindow = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0 !== closingWindow }
+		let hasOtherVisibleWindow = NSApp.windows.contains {
+			($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain && $0 !== closingWindow
+		}
 		guard !hasOtherVisibleWindow else { return }
 		if keepsRunningWithoutWindow {
 			if AppPreferences.hideDockIcon {
@@ -528,6 +559,13 @@ final class TidalSwiftAppModel {
 		NSApp.setActivationPolicy(.regular)
 		NSApp.activate(ignoringOtherApps: true)
 		openMainWindow?()
+	}
+
+	/// Hiding the menu bar item (it can be dragged out of the menu bar) while the Dock icon is
+	/// hidden would leave nothing to click, so the Dock icon and the window come back.
+	private func restoreAccessIfUnreachable() {
+		guard !AppPreferences.showMenuBarIcon, NSApp.activationPolicy() == .accessory else { return }
+		showMainWindow()
 	}
 
 	func showSettings(openSettings: () -> Void) {

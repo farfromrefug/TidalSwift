@@ -19,13 +19,16 @@ struct BulkDownloadMenu<Item: Identifiable>: View {
 	let items: [Item]
 	/// Singular noun for the toast, e.g. "playlist".
 	let noun: String
-	let isDownloaded: (Item) async -> Bool
+	/// The items from `items` that are not stored yet. Takes the whole list so a screen can read the
+	/// library once rather than once per item.
+	let notDownloaded: ([Item]) async -> [Item]
 	let download: ([Item]) async -> Void
 
 	@Environment(ToastCenter.self) private var toastCenter
 
 	@State private var missing: [Item] = []
 	@State private var isWorking = false
+	@State private var recountTask: Task<Void, Never>?
 
 	var body: some View {
 		Menu {
@@ -50,19 +53,25 @@ struct BulkDownloadMenu<Item: Identifiable>: View {
 		.disabled(isWorking)
 		.help("Download everything listed here, or only what is not downloaded yet")
 		.task(id: items.map(\.id)) {
-			await recount()
+			scheduleRecount()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .offlineChanged)) { _ in
-			Task { await recount() }
+			scheduleRecount()
 		}
+		.onDisappear { recountTask?.cancel() }
 	}
 
-	private func recount() async {
-		var notDownloaded: [Item] = []
-		for item in items where await !isDownloaded(item) {
-			notDownloaded.append(item)
+	/// Counts again shortly, replacing a count already waiting: typing in the filter and a run of
+	/// downloads each change what is listed or stored many times a second.
+	private func scheduleRecount() {
+		recountTask?.cancel()
+		recountTask = Task {
+			try? await Task.sleep(for: .milliseconds(300))
+			guard !Task.isCancelled else { return }
+			let result = await notDownloaded(items)
+			guard !Task.isCancelled else { return }
+			missing = result
 		}
-		missing = notDownloaded
 	}
 
 	private func start(_ selection: [Item], alreadyDownloaded: Int) {
@@ -78,7 +87,7 @@ struct BulkDownloadMenu<Item: Identifiable>: View {
 			await download(selection)
 			NotificationCenter.default.post(name: .offlineChanged, object: nil)
 			isWorking = false
-			await recount()
+			scheduleRecount()
 		}
 	}
 }

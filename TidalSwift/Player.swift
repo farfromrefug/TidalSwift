@@ -77,13 +77,20 @@ class Player {
 		}
 	}
 
-	private func applyAudioSettings() {
+	@ObservationIgnored private var appliedOutputUID: String?
+
+	/// Runs on every `UserDefaults` write, the 10 s save loop's included, so it only does work when
+	/// the chosen device changed; `force` re-checks the device list, which a new track does.
+	private func applyAudioSettings(force: Bool = false) {
 		let uid = AppPreferences.outputDeviceUID
-		// A device that has been unplugged leaves the stored UID dangling; the system default
-		// is better than silence.
-		let target: String? = (!uid.isEmpty && AudioOutputDevice.all().contains { $0.uid == uid }) ? uid : nil
-		if avPlayer.audioOutputDeviceUniqueID != target {
-			avPlayer.audioOutputDeviceUniqueID = target
+		if force || uid != appliedOutputUID {
+			appliedOutputUID = uid
+			// A device that has been unplugged leaves the stored UID dangling; the system default
+			// is better than silence.
+			let target: String? = (!uid.isEmpty && AudioOutputDevice.all().contains { $0.uid == uid }) ? uid : nil
+			if avPlayer.audioOutputDeviceUniqueID != target {
+				avPlayer.audioOutputDeviceUniqueID = target
+			}
 		}
 		updateNormalization(for: queueInfo.currentItem?.track)
 	}
@@ -225,7 +232,7 @@ class Player {
 		guard !queueInfo.queue.isEmpty else { return }
 		if avPlayer.currentTime().seconds >= 3 || queueInfo.currentIndex == 0 {
 			avPlayer.seek(to: CMTime(seconds: 0, preferredTimescale: 1))
-			if queueInfo.currentIndex == 0 && !queueInfo.queue[queueInfo.currentIndex].track.streamReady {
+			if queueInfo.currentIndex == 0 && (!queueInfo.queue[queueInfo.currentIndex].track.streamReady || isBlocked(queueInfo.queue[queueInfo.currentIndex].track)) {
 				print("Not possible to stream \(queueInfo.queue[queueInfo.currentIndex].track.title)")
 				pause()
 				advance(resumeAfterSet: resumeAfterSet)
@@ -250,14 +257,16 @@ class Player {
 	}
 
 	/// Moves on without counting as a manual skip (auto-advance, unplayable tracks).
-	private func advance(resumeAfterSet: Bool, visited: Int = 0) {
+	private func advance(resumeAfterSet: Bool, visited: Int = 0, blockedSkipped: Int = 0) {
 		if playbackInfo.repeatState == .single {
 			seek(to: 0)
 			return
 		}
 
-		if visited >= 5 {
-			print("[PLAYBACK] stopping after 5 consecutive failures")
+		// Tracks the user turned away are skipped on purpose, so they do not count as failures; the
+		// cap only stops a queue made entirely of them from looping.
+		if visited >= 5 || blockedSkipped > queueInfo.queue.count {
+			print("[PLAYBACK] stopping after \(visited) consecutive failures and \(blockedSkipped) skipped tracks")
 			pause()
 			seek(to: 0)
 			return
@@ -279,6 +288,8 @@ class Player {
 		}
 		if queueInfo.queue[queueInfo.currentIndex].track.streamReady && !isBlocked(queueInfo.queue[queueInfo.currentIndex].track) {
 			avSetItem(from: queueInfo.queue[queueInfo.currentIndex].track, resumeAfterSet: playbackInfo.pauseAfter ? false : resumeAfterSet)
+		} else if isBlocked(queueInfo.queue[queueInfo.currentIndex].track) {
+			advance(resumeAfterSet: resumeAfterSet, visited: visited, blockedSkipped: blockedSkipped + 1)
 		} else {
 			let track = queueInfo.queue[queueInfo.currentIndex].track
 			print("[PLAYBACK] next(): skipping non-streamable track - title: \(track.title), id: \(track.id), streamReady: \(track.streamReady), isUnavailable: \(track.isUnavailable), currentIndex: \(queueInfo.currentIndex), queueCount: \(queueInfo.queue.count)")
@@ -300,6 +311,14 @@ class Player {
 	/// similar can be found or the queue changed while the lookup ran.
 	private func continueWithSimilarTracks(resumeAfterSet: Bool) {
 		guard !isFetchingAutoplay, let seed = queueInfo.queue.last?.track else { return }
+		// Streams that keep failing must not keep fetching: each batch would add more tracks
+		// than the failure count can ever reach.
+		guard failedItems < 5, !playbackInfo.failedTrackIds.contains(seed.id) else {
+			print("[PLAYBACK] autoplay stopped: tracks keep failing to play")
+			pause()
+			seek(to: 0)
+			return
+		}
 		isFetchingAutoplay = true
 		let loadID = itemLoadID
 		Task {
@@ -308,11 +327,18 @@ class Player {
 			if candidates.isEmpty {
 				candidates = await seed.radio(session: session) ?? []
 			}
-			// A newer play, a cleared queue or an added track means the lookup answers a
-			// question nobody is asking any more.
-			guard loadID == itemLoadID, queueInfo.queue.last?.track.id == seed.id else { return }
+			// A newer play or a cleared queue means the lookup answers a question nobody is
+			// asking any more.
+			guard loadID == itemLoadID else { return }
+			// Tracks added while it ran are next in line already, so move on to them.
+			guard queueInfo.queue.last?.track.id == seed.id else {
+				advance(resumeAfterSet: playbackInfo.playing)
+				return
+			}
 			let known = Set(queueInfo.queue.map(\.track.id) + queueInfo.history.map(\.track.id))
-			let fresh = candidates.filter { !known.contains($0.id) && !$0.isUnavailable && $0.streamReady && !isBlocked($0) }
+			let fresh = candidates.filter {
+				!known.contains($0.id) && !$0.isUnavailable && $0.streamReady && !isBlocked($0) && !playbackInfo.failedTrackIds.contains($0.id)
+			}
 			guard !fresh.isEmpty else {
 				print("[PLAYBACK] autoplay found nothing to add after \(seed.title)")
 				pause()
@@ -321,7 +347,8 @@ class Player {
 			}
 			print("[PLAYBACK] autoplay appends \(min(fresh.count, 20)) tracks similar to \(seed.title)")
 			addLast(tracks: Array(fresh.prefix(20)), source: queueInfo.source)
-			advance(resumeAfterSet: resumeAfterSet)
+			// Read now rather than when the queue ended: the user may have paused while it ran.
+			advance(resumeAfterSet: playbackInfo.playing)
 		}
 	}
 
@@ -373,6 +400,7 @@ class Player {
 		}
 		let shouldResume = resumeAfterSet ?? playbackInfo.playing
 		pause()
+		applyAudioSettings(force: true)
 		updateNormalization(for: track)
 
 		if track.isUnavailable {
@@ -636,6 +664,11 @@ class Player {
 
 		let tracks = tracks.filter { !$0.isUnavailable && !isBlocked($0) }
 		if when == .now {
+			// Everything filtered out: leave what is playing alone rather than restarting it.
+			guard !tracks.isEmpty else {
+				print("[PLAYBACK] nothing playable to add: every track is unavailable or blocked")
+				return
+			}
 			addNow(tracks: tracks, playAt: newIndex, source: source)
 			play(atIndex: newIndex)
 		} else if when == .next {

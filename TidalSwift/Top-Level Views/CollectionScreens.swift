@@ -109,7 +109,13 @@ struct CollectionPlaylists: View {
 					BulkDownloadMenu(
 						items: displayedPlaylists,
 						noun: "playlist",
-						isDownloaded: { await session.helpers.offline.isPlaylistOffline(playlist: $0) },
+						notDownloaded: { playlists in
+							var missing: [Playlist] = []
+							for playlist in playlists where await !session.helpers.offline.isPlaylistOffline(playlist: playlist) {
+								missing.append(playlist)
+							}
+							return missing
+						},
 						download: { await DownloadBatch.playlists($0, session: session) }
 					)
 				}
@@ -251,7 +257,13 @@ struct CollectionAlbums: View {
 					BulkDownloadMenu(
 						items: displayedAlbums,
 						noun: "album",
-						isDownloaded: { await session.helpers.offline.isAlbumOffline(album: $0) },
+						notDownloaded: { albums in
+							var missing: [Album] = []
+							for album in albums where await !session.helpers.offline.isAlbumOffline(album: album) {
+								missing.append(album)
+							}
+							return missing
+						},
 						download: { await DownloadBatch.albums($0, session: session) }
 					)
 				}
@@ -416,7 +428,11 @@ struct CollectionTracks: View {
 					BulkDownloadMenu(
 						items: displayedRows,
 						noun: "track",
-						isDownloaded: { session.helpers.offline.isTrackOffline(track: $0.track) },
+						notDownloaded: { rows in
+							// One read of the stored ids, not one per row.
+							let stored = Set(session.helpers.offline.offlineTrackIds() ?? [])
+							return rows.filter { !stored.contains($0.track.id) }
+						},
 						download: { await DownloadBatch.tracks($0.map(\.track), session: session) }
 					)
 				}
