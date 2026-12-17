@@ -49,7 +49,7 @@ class Metadata {
 		}
 	}
 
-	private func tags(for track: Track) async -> AudioTags {
+	func tags(for track: Track) async -> AudioTags {
 		let album = await session.album(albumId: track.album.id)
 		let cover = await coverData(for: track)
 		return Metadata.tags(for: track, album: album, cover: cover)

@@ -74,7 +74,10 @@ struct ArtistContextMenu: View {
 			Button {
 				Task {
 					print("Download all Albums of \(artist.name)")
-					_ = await session.helpers.download.downloadAllAlbums(from: artist)
+					if let albums = await session.artistAlbums(artistId: artist.id) {
+						await DownloadBatch.albums(albums, session: session)
+						NotificationCenter.default.post(name: .offlineChanged, object: nil)
+					}
 				}
 			} label: {
 				Text("Download all Albums")

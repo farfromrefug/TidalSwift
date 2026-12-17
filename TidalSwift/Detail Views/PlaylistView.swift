@@ -174,9 +174,6 @@ extension PlaylistView {
 				onToggleOffline: { toggleOffline(playlist) },
 				onDownloadMissing: {
 					session.helpers.offline.syncPlaylist(playlist)
-				},
-				onSaveFiles: {
-					Task { _ = await session.helpers.download.download(playlist: playlist) }
 				}
 			)
 			Spacer(minLength: 0)

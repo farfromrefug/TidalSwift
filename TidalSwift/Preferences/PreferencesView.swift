@@ -20,6 +20,10 @@ struct PreferencesView: View {
 				.tabItem {
 					Label("Playback", systemImage: "speaker.wave.3")
 				}
+			PreferencesLibraryTab()
+				.tabItem {
+					Label("Library", systemImage: "folder")
+				}
 			PreferencesDisplayTab()
 				.tabItem {
 					Label("Display", systemImage: "paintbrush.pointed")

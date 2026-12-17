@@ -133,14 +133,6 @@ struct TrackContextMenu: View {
 				}
 				Divider()
 				if track.streamReady {
-					Button {
-						Task {
-							print("Download")
-							_ = await session.helpers.download.download(track: track, audioQuality: player.nextAudioQuality)
-						}
-					} label: {
-						Text("Download")
-					}
 					if isOffline {
 						Button {
 							Task {
@@ -150,7 +142,7 @@ struct TrackContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Remove from offline")
+							Text("Remove Download")
 						}
 					} else {
 						Button {
@@ -161,7 +153,7 @@ struct TrackContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Make available offline")
+							Text("Download")
 						}
 					}
 					Divider()

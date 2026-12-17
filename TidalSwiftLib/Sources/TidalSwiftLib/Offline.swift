@@ -267,6 +267,38 @@ public final class Offline {
 	private var hydrationAttemptedAlbumIds: Set<Int> = []
 	private let offlineLibraryRoot: URL?
 
+	// MARK: Organised library
+
+	/// What the settings screen shows while the organised tree is being built.
+	public let libraryStatus = LibraryStatus()
+	/// Writes tags; set by `Helpers`. Nil, as in tests, means the tree is built untagged.
+	var metadata: Metadata?
+	/// Tests that exercise the tree turn this on; the app builds it whenever the library has no
+	/// test root.
+	var libraryProjectionEnabled: Bool?
+	private var cachedLibrarySettings: LibrarySettings?
+	private lazy var projection = LibraryProjection(defaults: defaults, status: libraryStatus)
+	private var projectionTask: Task<Void, Never>?
+	private var projectionAgain = false
+	private var isRelocating = false
+
+	/// Where the library lives, its template and its format.
+	public var librarySettings: LibrarySettings {
+		if let cachedLibrarySettings { return cachedLibrarySettings }
+		let loaded = LibrarySettings.load(from: defaults)
+		cachedLibrarySettings = loaded
+		return loaded
+	}
+
+	/// The folder the library is in: the test root, or the user's chosen one.
+	public var libraryRoot: URL {
+		offlineLibraryRoot ?? librarySettings.root
+	}
+
+	private var projectionEnabled: Bool {
+		libraryProjectionEnabled ?? (offlineLibraryRoot == nil)
+	}
+
 	/// Test seam: the app leaves it nil and uses the track's own stream.
 	var resolveOfflineStream: ((Track) async -> AudioStream?)?
 
@@ -285,6 +317,7 @@ public final class Offline {
 		self.downloadStatus = downloadStatus
 		self.offlineLibraryRoot = offlineLibraryRoot
 
+		migrateLegacyStoreIfNeeded()
 		do {
 			var path = try offlineBaseURL()
 			path.appendPathComponent(mainPath)
@@ -325,23 +358,14 @@ public final class Offline {
 		}
 	}
 
-	/// `nil` root (the app) is the user's Music folder; tests pass a temporary directory.
+	/// The library folder: the user's choice (`~/Music/TidalSwift` by default); tests pass a temporary directory.
 	private func offlineBaseURL() throws -> URL {
-		if let offlineLibraryRoot {
-			return offlineLibraryRoot
-		}
-		return try FileManager.default.url(for: .musicDirectory,
-										   in: .userDomainMask,
-										   appropriateFor: nil,
-										   create: false)
+		libraryRoot
 	}
 
-	/// With `offlineLibraryRoot`, the root replaces the Music folder.
+	/// With `offlineLibraryRoot`, the root replaces the library folder.
 	private func offlinePath(parentFolder: String?, name: String, pathExtension: String?) -> URL? {
-		guard let offlineLibraryRoot else {
-			return buildPath(baseLocation: .music, parentFolder: parentFolder, name: name, pathExtension: pathExtension)
-		}
-		let root = offlineLibraryRoot.standardizedFileURL
+		let root = libraryRoot.standardizedFileURL
 		var path = root
 		if let parentFolder, !parentFolder.isEmpty {
 			path.appendPathComponent(parentFolder)
@@ -770,6 +794,125 @@ public final class Offline {
 		db.tracks.contains(track)
 	}
 
+	// MARK: - Organised library
+
+	/// The store used to sit directly in the Music folder. It moves into the library folder, so
+	/// the folder holds both the store and the readable tree built from it.
+	private func migrateLegacyStoreIfNeeded() {
+		guard offlineLibraryRoot == nil, defaults.string(forKey: LibrarySettings.rootKey) == nil else { return }
+		let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+		guard let legacy = music?.appendingPathComponent(mainPath),
+			  FileManager.default.fileExists(atPath: legacy.path) else { return }
+		let root = libraryRoot
+		let target = root.appendingPathComponent(mainPath)
+		guard !FileManager.default.fileExists(atPath: target.path) else { return }
+		do {
+			try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+			try FileManager.default.moveItem(at: legacy, to: target)
+			print("Offline: Moved the store from \(legacy.path) to \(target.path)")
+		} catch {
+			displayError(title: "Offline: Couldn't move the library", content: error.localizedDescription)
+		}
+	}
+
+	/// Builds or refreshes the readable tree. Runs one pass at a time; a request that arrives
+	/// during a pass asks for another when it ends.
+	func requestProjection() {
+		guard projectionEnabled, !isRelocating else { return }
+		if projectionTask != nil {
+			projectionAgain = true
+			return
+		}
+		projectionTask = Task { [self] in
+			repeat {
+				projectionAgain = false
+				await runProjection()
+			} while projectionAgain && !Task.isCancelled
+			projectionTask = nil
+		}
+	}
+
+	private func runProjection() async {
+		// The sync is still adding and removing files; it asks again when it finishes.
+		guard !syncRunning, let files = localFilesByTrackId() else { return }
+		let tracksById = Dictionary(db.tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+		var sources: [LibraryProjection.Source] = []
+		for (id, urls) in files {
+			guard let track = tracksById[id] else { continue }
+			let playable = urls.filter { isPlayableStoredFile($0) }
+			guard let file = preferredFile(for: track, in: playable) else { continue }
+			sources.append(.init(track: track, file: file, isAtmos: variant(of: file, track: track) == .dolbyAtmos))
+		}
+		downloadStatus.startTask()
+		defer { downloadStatus.finishTask() }
+		await projection.sync(sources: sources, settings: librarySettings, root: libraryRoot, metadata: metadata)
+	}
+
+	/// Applies a new template, format or ffmpeg path and rebuilds the tree to match.
+	public func updateLibrary(template: LibraryTemplate? = nil, format: LibraryFormat? = nil, ffmpegPath: String?? = nil) {
+		var settings = librarySettings
+		if let template { settings.template = template }
+		if let format { settings.format = format }
+		if let ffmpegPath { settings.ffmpegPath = ffmpegPath }
+		settings.save(to: defaults)
+		cachedLibrarySettings = settings
+		requestProjection()
+	}
+
+	/// Moves the library, the store and the tree, to another folder. Returns false and leaves
+	/// everything where it was when the move cannot be done.
+	public func relocateLibrary(to newRoot: URL) async -> Bool {
+		let oldRoot = libraryRoot
+		guard newRoot.standardizedFileURL != oldRoot.standardizedFileURL else { return true }
+		isRelocating = true
+		defer { isRelocating = false }
+
+		projectionTask?.cancel()
+		while projectionTask != nil {
+			try? await Task.sleep(for: .milliseconds(100))
+		}
+		_ = await awaitOngoingSync(timeout: 60)
+
+		do {
+			try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
+			let oldStore = oldRoot.appendingPathComponent(mainPath)
+			let newStore = newRoot.appendingPathComponent(mainPath)
+			if FileManager.default.fileExists(atPath: oldStore.path) {
+				if FileManager.default.fileExists(atPath: newStore.path) {
+					// An existing library there: bring the files across rather than replace it.
+					for url in try FileManager.default.contentsOfDirectory(at: oldStore, includingPropertiesForKeys: nil) {
+						let target = newStore.appendingPathComponent(url.lastPathComponent)
+						if !FileManager.default.fileExists(atPath: target.path) {
+							try FileManager.default.moveItem(at: url, to: target)
+						}
+					}
+					try? FileManager.default.removeItem(at: oldStore)
+				} else {
+					try FileManager.default.moveItem(at: oldStore, to: newStore)
+				}
+			}
+		} catch {
+			displayError(title: "Couldn't move the library", content: error.localizedDescription)
+			return false
+		}
+		projection.move(from: oldRoot, to: newRoot)
+
+		var settings = librarySettings
+		settings.root = newRoot
+		settings.save(to: defaults)
+		cachedLibrarySettings = settings
+		invalidateOfflineTrackIdsCache()
+		startSync()
+		requestProjection()
+		return true
+	}
+
+	/// Rebuilds the whole tree from the store, for when files were changed by hand.
+	public func rebuildLibraryTree() {
+		projection.removeAll(root: libraryRoot)
+		requestProjection()
+	}
+
 	// MARK: - Track
 
 	public func add(track: Track) async {
@@ -948,6 +1091,7 @@ public final class Offline {
 			redownloadBelowWanted = !wishRejectedTrackIds.isEmpty
 			syncRunning = false
 			print("Offline: --- Finished Sync ---")
+			requestProjection()
 		}
 	}
 

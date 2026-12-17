@@ -160,9 +160,6 @@ struct AlbumView: View {
 							onToggleOffline: { toggleOffline(album) },
 							onDownloadMissing: {
 								Task { await session.helpers.offline.syncAllOfflinePlaylistsAndFavoriteTracks() }
-							},
-							onSaveFiles: {
-								Task { _ = await session.helpers.download.download(album: album) }
 							}
 						)
 						Spacer(minLength: 0)

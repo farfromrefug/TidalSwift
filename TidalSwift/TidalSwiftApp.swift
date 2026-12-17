@@ -1040,7 +1040,8 @@ final class TidalSwiftAppModel {
 		guard hasCurrentTrack else { return }
 		let track = player.queueInfo.queue[player.queueInfo.currentIndex].track
 		Task { [self] in
-			_ = await session.helpers.download.download(track: track, audioQuality: player.nextAudioQuality)
+			await session.helpers.offline.add(track: track)
+			NotificationCenter.default.post(name: .offlineChanged, object: nil)
 		}
 	}
 
