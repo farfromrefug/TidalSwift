@@ -67,12 +67,11 @@ struct ArtistView: View {
 						.padding(.bottom)
 					// The divider between the two panes drags, so a long list of top tracks or a long
 					// discography can each be given the room it needs.
-					VSplitView {
+					ResizableSplit(storageKey: "ArtistTopTracksHeight") {
 						topTrackSection()
-							.frame(minHeight: 120, idealHeight: 340)
+					} bottom: {
 						bottomSection(artist)
-							.padding(.top, 8)
-							.frame(minHeight: 220)
+							.padding(.top, 4)
 					}
 				}
 			} else {
