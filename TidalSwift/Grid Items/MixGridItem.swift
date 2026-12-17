@@ -43,6 +43,7 @@ struct MixGridItem: View {
 					overlayText
 				}
 			}
+			.hoverPlayButton(artworkSize: artworkSize, action: play)
 			.overlay(alignment: .topTrailing) {
 				if showsHeart {
 					heartButton

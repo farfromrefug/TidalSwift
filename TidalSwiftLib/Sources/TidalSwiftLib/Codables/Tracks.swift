@@ -16,6 +16,27 @@ struct Tracks: Decodable {
 	let items: [Track]
 }
 
+/// A mix's items. The route has answered with plain tracks and with the `{cut, item, type}`
+/// wrapper the playlist-items route uses, and either must open the mix rather than leave an
+/// empty page, so both are read.
+struct MixItemsPage: Decodable {
+	let items: [Track]
+
+	private enum CodingKeys: String, CodingKey {
+		case items
+	}
+
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		if let plain = try? container.decode([Track].self, forKey: .items) {
+			items = plain
+		} else {
+			let wrapped = try container.decode(LossyArray<PlaylistItem>.self, forKey: .items)
+			items = wrapped.elements.compactMap(\.item)
+		}
+	}
+}
+
 public struct TrackMixes: Codable {
 	public let trackMix: String?
 

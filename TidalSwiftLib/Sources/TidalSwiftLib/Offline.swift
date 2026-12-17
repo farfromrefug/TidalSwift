@@ -220,7 +220,14 @@ public final class OfflineDB {
 public final class Offline {
 	private unowned let session: Session
 	private let downloadStatus: DownloadStatus
-	private let mainPath = "TidalSwift Offline Library"
+	/// Where downloads land before the organiser files them: a hidden folder in the library, or the
+	/// old folder name under a test root, which keeps its songs where the tests look for them.
+	private var mainPath: String {
+		offlineLibraryRoot == nil ? ".TidalSwift/incoming" : legacyStoreFolderName
+	}
+	/// The folder earlier versions kept every song in, named by track id. Its files are filed into
+	/// the library the next time the organiser runs.
+	private let legacyStoreFolderName = "TidalSwift Offline Library"
 	@MainActor
 	public var uiRefreshFunc: () -> Void = {}
 
@@ -267,6 +274,39 @@ public final class Offline {
 	private var hydrationAttemptedAlbumIds: Set<Int> = []
 	private let offlineLibraryRoot: URL?
 
+	// MARK: Organised library
+
+	/// What the settings screen shows while the organised tree is being built.
+	public let libraryStatus = LibraryStatus()
+	/// Writes tags; set by `Helpers`. Nil, as in tests, means the tree is built untagged.
+	var metadata: Metadata?
+	/// Tests that exercise the tree turn this on; the app builds it whenever the library has no
+	/// test root.
+	var libraryProjectionEnabled: Bool?
+	private var cachedLibrarySettings: LibrarySettings?
+	private lazy var catalog = LibraryCatalog(root: { [unowned self] in self.libraryRoot })
+	private lazy var organizer = LibraryOrganizer(catalog: catalog, status: libraryStatus)
+	private var projectionTask: Task<Void, Never>?
+	private var projectionAgain = false
+	private var isRelocating = false
+
+	/// Where the library lives, its template and its format.
+	public var librarySettings: LibrarySettings {
+		if let cachedLibrarySettings { return cachedLibrarySettings }
+		let loaded = LibrarySettings.load(from: defaults)
+		cachedLibrarySettings = loaded
+		return loaded
+	}
+
+	/// The folder the library is in: the test root, or the user's chosen one.
+	public var libraryRoot: URL {
+		offlineLibraryRoot ?? librarySettings.root
+	}
+
+	private var projectionEnabled: Bool {
+		libraryProjectionEnabled ?? (offlineLibraryRoot == nil)
+	}
+
 	/// Test seam: the app leaves it nil and uses the track's own stream.
 	var resolveOfflineStream: ((Track) async -> AudioStream?)?
 
@@ -285,6 +325,7 @@ public final class Offline {
 		self.downloadStatus = downloadStatus
 		self.offlineLibraryRoot = offlineLibraryRoot
 
+		migrateLegacyStoreIfNeeded()
 		do {
 			var path = try offlineBaseURL()
 			path.appendPathComponent(mainPath)
@@ -310,7 +351,12 @@ public final class Offline {
 			return
 		}
 		// Resolved off the main actor; the listing exists to rebuild a date the database lost.
-		launchDiskDates = await Self.downloadDates(in: directory)
+		catalog.loadIfNeeded()
+		var launchDates = await Self.downloadDates(in: directory)
+		for (id, entry) in catalog.entries {
+			launchDates[id] = min(launchDates[id] ?? entry.added, entry.added)
+		}
+		launchDiskDates = launchDates
 		db.downloadDatesForTracksOnDisk = { [weak self] in
 			guard let self else { return [:] }
 			if let snapshot = self.launchDiskDates {
@@ -325,23 +371,14 @@ public final class Offline {
 		}
 	}
 
-	/// `nil` root (the app) is the user's Music folder; tests pass a temporary directory.
+	/// The library folder: the user's choice (`~/Music/TidalSwift` by default); tests pass a temporary directory.
 	private func offlineBaseURL() throws -> URL {
-		if let offlineLibraryRoot {
-			return offlineLibraryRoot
-		}
-		return try FileManager.default.url(for: .musicDirectory,
-										   in: .userDomainMask,
-										   appropriateFor: nil,
-										   create: false)
+		libraryRoot
 	}
 
-	/// With `offlineLibraryRoot`, the root replaces the Music folder.
+	/// With `offlineLibraryRoot`, the root replaces the library folder.
 	private func offlinePath(parentFolder: String?, name: String, pathExtension: String?) -> URL? {
-		guard let offlineLibraryRoot else {
-			return buildPath(baseLocation: .music, parentFolder: parentFolder, name: name, pathExtension: pathExtension)
-		}
-		let root = offlineLibraryRoot.standardizedFileURL
+		let root = libraryRoot.standardizedFileURL
 		var path = root
 		if let parentFolder, !parentFolder.isEmpty {
 			path.appendPathComponent(parentFolder)
@@ -371,7 +408,8 @@ public final class Offline {
 		if !db.tracks.contains(track) {
 			return nil
 		}
-		guard let files = localFilesByTrackId()?[track.id], !files.isEmpty else {
+		let files = localFiles(for: track.id)
+		guard !files.isEmpty else {
 			return nil
 		}
 		// The playable files are the ones a ceiling admits; more than one can be present, e.g.
@@ -475,6 +513,10 @@ public final class Offline {
 	}
 
 	private func variant(of url: URL, track: Track) -> FileVariant {
+		// A file the library filed is described by its catalog entry; its name says nothing.
+		if let entry = catalog.entry(for: track.id), catalog.isEntry(for: track.id, at: url) {
+			return Self.variant(fromCatalog: entry.variant, defaultQuality: nil)
+		}
 		let marker = url.deletingPathExtension().pathExtension
 		// Legacy Atmos-only tracks were stored without a marker; every marked name is read
 		// from its marker alone, because the HLS route now serves stereo for such a track.
@@ -490,6 +532,22 @@ public final class Offline {
 		}
 		// Only lossless comes as FLAC
 		return .stereo(url.pathExtension == "flac" ? .high : nil)
+	}
+
+	/// The catalog's spelling of a variant: "atmos", "stereo:HIGH", or "stereo" when the tier is unknown.
+	private static func variant(fromCatalog text: String, defaultQuality: AudioQuality?) -> FileVariant {
+		if text == "atmos" { return .dolbyAtmos }
+		if text.hasPrefix("stereo:"), let quality = AudioQuality(rawValue: String(text.dropFirst("stereo:".count))) {
+			return .stereo(quality)
+		}
+		return .stereo(defaultQuality)
+	}
+
+	private func catalogText(of variant: FileVariant) -> String {
+		switch variant {
+		case .dolbyAtmos: "atmos"
+		case .stereo(let quality): quality.map { "stereo:\($0.rawValue)" } ?? "stereo"
+		}
 	}
 
 	private func variant(of stream: AudioStream) -> FileVariant {
@@ -521,9 +579,22 @@ public final class Offline {
 			HLSStreaming.isPlayableMP4File(at: url)
 		case "flac":
 			Self.isPlayableFLACFile(at: url)
+		case "mp3":
+			Self.hasHeader(at: url) { $0.starts(with: Data("ID3".utf8)) || ($0.count >= 2 && $0[0] == 0xFF && $0[1] & 0xE0 == 0xE0) }
+		case "opus":
+			Self.hasHeader(at: url) { $0.starts(with: Data("OggS".utf8)) }
 		default:
 			false
 		}
+	}
+
+	/// A file big enough to be more than a stub whose first bytes satisfy `matches`.
+	private static func hasHeader(at url: URL, _ matches: (Data) -> Bool) -> Bool {
+		let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.flatMap { $0 }?.intValue ?? 0
+		guard size >= 1024 else { return false }
+		guard let handle = try? FileHandle(forReadingFrom: url), let header = try? handle.read(upToCount: 4) else { return false }
+		try? handle.close()
+		return matches(header)
 	}
 
 	/// FLAC starts with the `fLaC` magic; the size floor is the MP4 verifier's, so a
@@ -770,6 +841,206 @@ public final class Offline {
 		db.tracks.contains(track)
 	}
 
+	// MARK: - Organised library
+
+	/// The store used to sit directly in the Music folder. It moves into the library folder, so
+	/// the folder holds both the store and the readable tree built from it.
+	private func migrateLegacyStoreIfNeeded() {
+		guard offlineLibraryRoot == nil, defaults.string(forKey: LibrarySettings.rootKey) == nil else { return }
+		let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+		guard let legacy = music?.appendingPathComponent(mainPath),
+			  FileManager.default.fileExists(atPath: legacy.path) else { return }
+		let root = libraryRoot
+		let target = root.appendingPathComponent(mainPath)
+		guard !FileManager.default.fileExists(atPath: target.path) else { return }
+		do {
+			try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+			try FileManager.default.moveItem(at: legacy, to: target)
+			print("Offline: Moved the store from \(legacy.path) to \(target.path)")
+		} catch {
+			displayError(title: "Offline: Couldn't move the library", content: error.localizedDescription)
+		}
+	}
+
+	/// Builds or refreshes the readable tree. Runs one pass at a time; a request that arrives
+	/// during a pass asks for another when it ends.
+	func requestProjection() {
+		guard projectionEnabled, !isRelocating else { return }
+		if projectionTask != nil {
+			projectionAgain = true
+			return
+		}
+		projectionTask = Task { [self] in
+			repeat {
+				projectionAgain = false
+				await runProjection()
+			} while projectionAgain && !Task.isCancelled
+			projectionTask = nil
+		}
+	}
+
+	private func runProjection() async {
+		// The sync is still adding and removing files; it asks again when it finishes.
+		guard !syncRunning else { return }
+		let tracksById = Dictionary(db.tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+		var incoming: [LibraryOrganizer.Incoming] = []
+		for directory in incomingDirectories() {
+			let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey])) ?? []
+			var byId: [Int: [URL]] = [:]
+			for url in urls {
+				if let id = url.lastPathComponent.split(separator: ".").first.flatMap({ Int($0) }) {
+					byId[id, default: []].append(url)
+				}
+			}
+			for (id, files) in byId {
+				guard let track = tracksById[id] else { continue }
+				let playable = files.filter { isPlayableStoredFile($0) }
+				guard let file = preferredFile(for: track, in: playable) else { continue }
+				let added = db.trackAddedDates[id] ?? (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+				incoming.append(.init(track: track, file: file, variant: catalogText(of: variant(of: file, track: track)), added: added))
+			}
+		}
+		downloadStatus.startTask()
+		defer { downloadStatus.finishTask() }
+		await organizer.run(incoming: incoming, settings: librarySettings, root: libraryRoot, metadata: metadata)
+		// Only a pass that changed something has anything to tell the screens. A refresh after every
+		// pass loops: refreshing a playlist page syncs the playlist, the sync ends by asking for a
+		// pass, and the pass would refresh the page again.
+		if libraryStatus.lastChangeCount > 0 {
+			invalidateOfflineTrackIdsCache()
+			uiRefreshFunc()
+		}
+	}
+
+	/// Applies a new template, format or ffmpeg path and rebuilds the tree to match.
+	public func updateLibrary(template: LibraryTemplate? = nil, format: LibraryFormat? = nil, ffmpegPath: String?? = nil) {
+		var settings = librarySettings
+		if let template { settings.template = template }
+		if let format { settings.format = format }
+		if let ffmpegPath { settings.ffmpegPath = ffmpegPath }
+		settings.save(to: defaults)
+		cachedLibrarySettings = settings
+		requestProjection()
+	}
+
+	/// Moves the library, the store and the tree, to another folder. Returns false and leaves
+	/// everything where it was when the move cannot be done.
+	public func relocateLibrary(to newRoot: URL) async -> Bool {
+		let oldRoot = libraryRoot
+		guard newRoot.standardizedFileURL != oldRoot.standardizedFileURL else { return true }
+		isRelocating = true
+		defer { isRelocating = false }
+
+		projectionTask?.cancel()
+		while projectionTask != nil {
+			try? await Task.sleep(for: .milliseconds(100))
+		}
+		_ = await awaitOngoingSync(timeout: 60)
+
+		do {
+			try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
+			catalog.saveNow()
+			// Every listed file, then the hidden folder that holds the list and the downloads that
+			// are waiting, then the old store folder. Nothing else in the old folder is touched: it
+			// may hold music that is not TidalSwift's.
+			for (_, entry) in catalog.entries {
+				let old = oldRoot.appendingPathComponent(entry.path)
+				let new = newRoot.appendingPathComponent(entry.path)
+				guard FileManager.default.fileExists(atPath: old.path) else { continue }
+				try FileManager.default.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+				if FileManager.default.fileExists(atPath: new.path) { continue }
+				try FileManager.default.moveItem(at: old, to: new)
+				LibraryCatalog.pruneEmptyDirectories(from: old.deletingLastPathComponent(), root: oldRoot)
+			}
+			for name in [LibraryCatalog.folderName, legacyStoreFolderName] {
+				try moveFolder(oldRoot.appendingPathComponent(name), to: newRoot.appendingPathComponent(name))
+			}
+		} catch {
+			displayError(title: "Couldn't move the library", content: error.localizedDescription)
+			return false
+		}
+
+		var settings = librarySettings
+		settings.root = newRoot
+		settings.save(to: defaults)
+		cachedLibrarySettings = settings
+		catalog.loadIfNeeded()
+		invalidateOfflineTrackIdsCache()
+		startSync()
+		requestProjection()
+		return true
+	}
+
+	/// Moves a folder, merging into one that is already there rather than replacing it.
+	private func moveFolder(_ old: URL, to new: URL) throws {
+		guard FileManager.default.fileExists(atPath: old.path) else { return }
+		guard FileManager.default.fileExists(atPath: new.path) else {
+			try FileManager.default.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+			try FileManager.default.moveItem(at: old, to: new)
+			return
+		}
+		for url in try FileManager.default.contentsOfDirectory(at: old, includingPropertiesForKeys: nil) {
+			let target = new.appendingPathComponent(url.lastPathComponent)
+			if !FileManager.default.fileExists(atPath: target.path) {
+				try FileManager.default.moveItem(at: url, to: target)
+			}
+		}
+		try? FileManager.default.removeItem(at: old)
+	}
+
+	/// Bytes the downloaded music takes, from the catalog and the holding folders.
+	public func storeSizeBytes() -> Int {
+		catalog.loadIfNeeded()
+		var total = catalog.entries.values.reduce(0) { $0 + $1.bytes }
+		for directory in incomingDirectories() {
+			for url in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
+				total += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+			}
+		}
+		return total
+	}
+
+	/// The file a downloaded song is in, for "Show in Finder" and for the Downloads screen.
+	public func libraryFileURL(forTrackId trackId: Int) -> URL? {
+		localFiles(for: trackId).first
+	}
+
+	/// The list of downloads, `.TidalSwift/library.json` in the library folder.
+	public var libraryCatalogURL: URL {
+		catalog.fileURL
+	}
+
+	/// How many songs are in the library folder, filed.
+	public var libraryCatalogCount: Int {
+		catalog.loadIfNeeded()
+		return catalog.entries.count
+	}
+
+	/// Files again whatever is waiting and applies the template and format to what is filed.
+	public func reorganizeLibrary() {
+		requestProjection()
+	}
+
+	/// Removes the songs the format setting cannot reach by converting, so the next sync downloads
+	/// them again in the new format. Returns how many.
+	@discardableResult
+	public func redownloadForCurrentFormat() -> Int {
+		let ids = organizer.idsNeedingDownloadForFormat(settings: librarySettings)
+		for id in ids {
+			if let url = catalog.url(for: id) {
+				try? FileManager.default.removeItem(at: url)
+				LibraryCatalog.pruneEmptyDirectories(from: url.deletingLastPathComponent(), root: libraryRoot)
+			}
+			catalog.remove(id)
+		}
+		if !ids.isEmpty {
+			invalidateOfflineTrackIdsCache()
+			uiRefreshFunc()
+			startSync()
+		}
+		return ids.count
+	}
+
 	// MARK: - Track
 
 	public func add(track: Track) async {
@@ -785,21 +1056,39 @@ public final class Offline {
 	}
 
 
-	/// Files on disk by track ID, any extension, so files stay usable after the quality changes
+	/// Where downloads wait to be filed: the holding folder, and the folder earlier versions used.
+	private func incomingDirectories() -> [URL] {
+		var directories: [URL] = []
+		if let path = offlinePath(parentFolder: nil, name: mainPath, pathExtension: nil) {
+			directories.append(path)
+		}
+		if offlineLibraryRoot == nil, let legacy = offlinePath(parentFolder: nil, name: legacyStoreFolderName, pathExtension: nil) {
+			directories.append(legacy)
+		}
+		return directories
+	}
+
+	/// Files on disk by track ID: the ones filed in the library (found through the catalog) and the
+	/// ones still waiting in a holding folder (named by id). Any extension, so files stay usable
+	/// after the quality or the format changes.
 	private func localFilesByTrackId() -> [Int: [URL]]? {
 		do {
-			guard let path = offlinePath(parentFolder: nil, name: mainPath, pathExtension: nil) else {
-				displayError(title: "Offline: Error loading Track IDs on Disk", content: "Error while building path to: \(mainPath)")
-				return nil
-			}
-			let directoryContents = try FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil, options: [])
-				// Sorted so a positional `files.first` is deterministic: directory order is
-				// unspecified. `preferredFile` ranks the files itself, so it does not depend on this
-				// order.
-				.sorted { $0.lastPathComponent < $1.lastPathComponent }
 			var files: [Int: [URL]] = [:]
-			for url in directoryContents {
-				if let idString = url.lastPathComponent.split(separator: ".").first, let id = Int(idString) {
+			for (index, directory) in incomingDirectories().enumerated() {
+				guard FileManager.default.fileExists(atPath: directory.path) || index == 0 else { continue }
+				let directoryContents = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: [])
+					// Sorted so a positional `files.first` is deterministic: directory order is
+					// unspecified. `preferredFile` ranks the files itself, so it does not depend on this
+					// order.
+					.sorted { $0.lastPathComponent < $1.lastPathComponent }
+				for url in directoryContents {
+					if let idString = url.lastPathComponent.split(separator: ".").first, let id = Int(idString) {
+						files[id, default: []].append(url)
+					}
+				}
+			}
+			if offlineLibraryRoot == nil || libraryProjectionEnabled == true {
+				for (id, url) in catalog.urlsOnDisk() {
 					files[id, default: []].append(url)
 				}
 			}
@@ -808,6 +1097,19 @@ public final class Offline {
 			displayError(title: "Offline: Couldn't load Track IDs from Disk", content: error.localizedDescription)
 			return nil
 		}
+	}
+
+	/// The files of one song, without reading the whole library.
+	private func localFiles(for trackId: Int) -> [URL] {
+		var result: [URL] = []
+		if offlineLibraryRoot == nil || libraryProjectionEnabled == true, let url = catalog.url(for: trackId) {
+			result.append(url)
+		}
+		for directory in incomingDirectories() {
+			let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+			result += contents.filter { $0.lastPathComponent.split(separator: ".").first.flatMap { Int($0) } == trackId }
+		}
+		return result.sorted { $0.lastPathComponent < $1.lastPathComponent }
 	}
 
 	private func loadOfflineTrackIds() -> [Int]? {
@@ -825,6 +1127,9 @@ public final class Offline {
 			if let earliest = creationDates.min() {
 				dates[id] = earliest
 			}
+		}
+		for (id, entry) in catalog.entries {
+			dates[id] = min(dates[id] ?? entry.added, entry.added)
 		}
 		return dates
 	}
@@ -892,6 +1197,12 @@ public final class Offline {
 
 	private func sync() async {
 
+		// The organiser moves files between folders, and a listing taken meanwhile would see a song
+		// in neither place and download it again.
+		while projectionTask != nil {
+			try? await Task.sleep(for: .milliseconds(100))
+		}
+
 		print("Offline: --- Starting Sync ---")
 
 		downloadStatus.startTask()
@@ -948,6 +1259,7 @@ public final class Offline {
 			redownloadBelowWanted = !wishRejectedTrackIds.isEmpty
 			syncRunning = false
 			print("Offline: --- Finished Sync ---")
+			requestProjection()
 		}
 	}
 
@@ -1020,12 +1332,11 @@ public final class Offline {
 	/// `removeAll` iterates only indexed files, so without this the file sits in the
 	/// library forever.
 	private func removeOrphanedTemporaryFiles() {
-		guard let path = offlinePath(parentFolder: nil, name: mainPath, pathExtension: nil),
-			  let contents = try? FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil, options: []) else {
-			return
-		}
-		for url in contents where HLSStreaming.isTemporarySibling(url) {
-			try? FileManager.default.removeItem(at: url)
+		for path in incomingDirectories() {
+			guard let contents = try? FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil, options: []) else { continue }
+			for url in contents where HLSStreaming.isTemporarySibling(url) {
+				try? FileManager.default.removeItem(at: url)
+			}
 		}
 	}
 

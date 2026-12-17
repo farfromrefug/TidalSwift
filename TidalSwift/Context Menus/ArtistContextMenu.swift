@@ -74,7 +74,10 @@ struct ArtistContextMenu: View {
 			Button {
 				Task {
 					print("Download all Albums of \(artist.name)")
-					_ = await session.helpers.download.downloadAllAlbums(from: artist)
+					if let albums = await session.artistAlbums(artistId: artist.id) {
+						await DownloadBatch.albums(albums, session: session)
+						NotificationCenter.default.post(name: .offlineChanged, object: nil)
+					}
 				}
 			} label: {
 				Text("Download all Albums")
@@ -123,6 +126,16 @@ struct ArtistContextMenu: View {
 						Pasteboard.copy(string: url.absoluteString)
 					} label: {
 						Text("Copy URL")
+					}
+				}
+				Divider()
+				if BlockedContent.shared.isArtistBlocked(artist.id) {
+					Button("Unblock Artist") {
+						BlockedContent.shared.unblock(.init(kind: .artist, itemId: artist.id, name: artist.name))
+					}
+				} else {
+					Button("Block Artist") {
+						BlockedContent.shared.block(.init(kind: .artist, itemId: artist.id, name: artist.name))
 					}
 				}
 			}

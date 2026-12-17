@@ -23,30 +23,10 @@ struct AlbumView: View {
 		ScrollView {
 			VStack(alignment: .leading) {
 				if let album = viewState.stack.last?.album,
-				   let tracks = viewState.stack.last?.tracks,
-				   let coverUrlSmall = album.getCoverUrl(session: session, resolution: 320),
-				   let coverUrlBig = album.getCoverUrl(session: session, resolution: 1280) {
+				   let tracks = viewState.stack.last?.tracks {
 					ZStack(alignment: .bottomTrailing) {
 						HStack {
-							let cover = ArtworkImage(url: coverUrlSmall, size: 100)
-							#if canImport(AppKit)
-							Button {
-								let controller = ImageWindowController(
-									imageUrl: coverUrlBig,
-									title: album.title
-								)
-								controller.window?.title = album.title
-								controller.showWindow(nil)
-							} label: {
-								cover
-									.help("Show cover in new window")
-							}
-							.buttonStyle(.plain)
-							.accessibilityLabel("Show cover in new window")
-							#else
-							cover
-								.accessibilityHidden(true)
-							#endif
+							albumCover(album)
 
 							VStack(alignment: .leading) {
 								HStack {
@@ -171,6 +151,22 @@ struct AlbumView: View {
 					.frame(height: 100)
 					.padding(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
 
+					HStack(spacing: 10) {
+						PlayShuffleHeader(onPlay: { play(album, tracks: tracks, shuffled: false) },
+										  onShuffle: { play(album, tracks: tracks, shuffled: true) })
+							.disabled(tracks.isEmpty)
+						ItemDownloadMenu(
+							isOffline: isOffline,
+							onToggleOffline: { toggleOffline(album) },
+							onDownloadMissing: {
+								Task { await session.helpers.offline.syncAllOfflinePlaylistsAndFavoriteTracks() }
+							}
+						)
+						Spacer(minLength: 0)
+					}
+					.padding(.horizontal, 20)
+					.padding(.bottom, 8)
+
 					TrackList(wrappedTracks: tracks.wrapped(), showCover: false, showAlbumTrackNumber: true,
 							  showArtist: true, showAlbum: false, playlist: nil, session: session, player: player,
 							  source: QueueSource(type: .album, title: album.title, id: String(album.id)))
@@ -210,5 +206,63 @@ struct AlbumView: View {
 				}
 			}
 		}
+	}
+}
+
+extension AlbumView {
+	@ViewBuilder
+	fileprivate func albumCover(_ album: Album) -> some View {
+		if let coverUrlSmall = album.getCoverUrl(session: session, resolution: 320) {
+			let cover = ArtworkImage(url: coverUrlSmall, size: 100)
+			#if canImport(AppKit)
+			if let coverUrlBig = album.getCoverUrl(session: session, resolution: 1280) {
+				Button {
+					let controller = ImageWindowController(
+						imageUrl: coverUrlBig,
+						title: album.title
+					)
+					controller.window?.title = album.title
+					controller.showWindow(nil)
+				} label: {
+					cover
+						.help("Show cover in new window")
+				}
+				.buttonStyle(.plain)
+				.accessibilityLabel("Show cover in new window")
+			} else {
+				cover
+			}
+			#else
+			cover
+				.accessibilityHidden(true)
+			#endif
+		} else {
+			RoundedRectangle(cornerRadius: CORNERRADIUS)
+				.fill(Color.secondary.opacity(0.15))
+				.frame(width: 100, height: 100)
+				.overlay(Image(systemName: "music.note").font(.largeTitle).foregroundColor(.secondary))
+				.accessibilityHidden(true)
+		}
+	}
+
+	fileprivate func toggleOffline(_ album: Album) {
+		Task {
+			if isOffline {
+				await album.removeOffline(session: session)
+			} else {
+				await album.addOffline(session: session)
+				// `add(album:)` returns early when the album or track fetch fails, leaving the
+				// album unmarked, so the re-read decides what the button shows.
+				isOffline = await album.isOffline(session: session)
+			}
+			viewState.refreshCurrentView()
+			NotificationCenter.default.post(name: .offlineChanged, object: nil)
+		}
+	}
+
+	fileprivate func play(_ album: Album, tracks: [Track], shuffled: Bool) {
+		guard !tracks.isEmpty else { return }
+		player.playbackInfo.shuffle = shuffled
+		player.add(tracks: tracks, .now, source: QueueSource(type: .album, title: album.title, id: String(album.id)))
 	}
 }

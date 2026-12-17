@@ -65,8 +65,10 @@ struct MixContextMenu: View {
 			Button {
 				Task {
 					print("Download")
+					// The tracks join the one library; the mix only says which ones to fetch.
 					if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
-						_ = await session.helpers.download.download(tracks: tracks, parentFolder: mix.title)
+						await DownloadBatch.tracks(tracks, session: session)
+						NotificationCenter.default.post(name: .offlineChanged, object: nil)
 					}
 				}
 			} label: {

@@ -53,3 +53,29 @@ struct FilterField: View {
 		)
 	}
 }
+
+/// The filter field with the sort, toggle and download controls that go with it. In a wide
+/// window they share a row; in a compact one the field takes a row of its own so it keeps a
+/// usable width.
+struct FilterBar<Filter: View, Controls: View>: View {
+	@ViewBuilder let filter: Filter
+	@ViewBuilder let controls: Controls
+
+	@Environment(\.layoutMode) private var layoutMode
+
+	var body: some View {
+		if layoutMode.isCompact {
+			VStack(alignment: .leading, spacing: 8) {
+				filter
+				HStack(spacing: 12) {
+					controls
+				}
+			}
+		} else {
+			HStack(spacing: 12) {
+				filter
+				controls
+			}
+		}
+	}
+}

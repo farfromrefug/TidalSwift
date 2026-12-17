@@ -12,7 +12,7 @@ import os
 
 extension ViewState {
 	func music() {
-		music(tab: .forYou)
+		music(tab: musicTab)
 	}
 
 	func music(tab: MusicTab) {

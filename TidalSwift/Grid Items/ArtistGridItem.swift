@@ -24,6 +24,7 @@ struct ArtistGridItem: View {
 	var body: some View {
 		VStack {
 			artwork
+				.hoverPlayButton(artworkSize: artworkSize, action: play)
 			Text(artist.name)
 				.lineLimit(1)
 				.frame(width: artworkSize)

@@ -155,6 +155,20 @@ struct TrackRow: View {
 		}
 	}
 
+	/// What the time and the row's buttons need beside the text columns: the duration, the cloud,
+	/// the credits and the heart. Reserved first, so a narrow row shortens its text and never the time.
+	private static let trailingWidth: CGFloat = 120
+
+	/// A text column's share of the width left once the trailing controls have theirs. The factors
+	/// only say how the columns compare, so they are normalised rather than used as fractions of the
+	/// whole row, which left the trailing controls whatever remained.
+	private func columnWidth(_ factor: CGFloat, in rowWidth: CGFloat) -> CGFloat {
+		let total = widthFactorTrack + widthFactorArtist + widthFactorAlbum
+		guard total > 0 else { return 0 }
+		let available = max(0, rowWidth - Self.trailingWidth - 24)
+		return available * factor / total
+	}
+
 	var body: some View {
 		GeometryReader { metrics in
 			HStack {
@@ -191,14 +205,14 @@ struct TrackRow: View {
 							.layoutPriority(1)
 						Spacer(minLength: 5)
 					}
-					.frame(width: metrics.size.width * widthFactorTrack)
+					.frame(width: columnWidth(widthFactorTrack, in: metrics.size.width))
 					.help(trackToolTipString)
 					if showArtist {
 						HStack {
 							ArtistLinks(artists: track.artists) { viewState.push(artist: $0) }
 							Spacer(minLength: 5)
 						}
-						.frame(width: metrics.size.width * widthFactorArtist)
+						.frame(width: columnWidth(widthFactorArtist, in: metrics.size.width))
 						.help(track.artists.formArtistString())
 					}
 					if showAlbum {
@@ -206,13 +220,14 @@ struct TrackRow: View {
 							LinkedText(text: track.album.title) { viewState.push(album: track.album) }
 							Spacer(minLength: 5)
 						}
-						.frame(width: metrics.size.width * widthFactorAlbum)
+						.frame(width: columnWidth(widthFactorAlbum, in: metrics.size.width))
 						.help(track.album.title)
 					}
 				}
-				Group {
+				HStack {
 					Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
-					Spacer()
+						.fixedSize()
+					Spacer(minLength: 0)
 					if isOffline {
 						Image(systemName: "cloud.fill")
 							.secondaryIconColor()
@@ -236,6 +251,7 @@ struct TrackRow: View {
 					}
 					.buttonStyle(.plain)
 				}
+				.frame(width: Self.trailingWidth)
 			}
 		.foregroundColor(track.isUnavailable || playbackInfo.failedTrackIds.contains(track.id) ? .secondary : .primary)
 		.onReceive(NotificationCenter.default.publisher(for: .favoriteTrackChanged)) { note in

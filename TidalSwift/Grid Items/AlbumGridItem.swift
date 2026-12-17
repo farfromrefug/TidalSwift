@@ -85,6 +85,7 @@ struct AlbumGridItem: View {
 						.padding(5)
 				}
 			}
+			.hoverPlayButton(artworkSize: artworkSize, action: play)
 			HStack {
 				Text(album.title)
 					.lineLimit(1)
@@ -144,7 +145,9 @@ struct AlbumGridItem: View {
 
 	private func open() {
 		print("First Click. \(album.title)")
-		if (album.streamReady ?? false) || isOffline {
+		// An album the feed does not describe (`streamReady == nil`) is still worth opening: its page
+		// loads the tracks and says so if it cannot be played.
+		if album.streamReady != false || isOffline {
 			viewState.push(album: album)
 		}
 	}

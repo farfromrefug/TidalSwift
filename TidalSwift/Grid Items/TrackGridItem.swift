@@ -18,20 +18,8 @@ struct TrackGridItem: View {
 
 	var body: some View {
 		VStack {
-			if let coverUrl = track.album.getCoverUrl(session: session, resolution: 320) {
-				ArtworkImage(url: coverUrl, size: artworkSize, showsShadow: false)
-			} else {
-				ZStack {
-					Rectangle()
-						.foregroundColor(Color.secondary.opacity(0.15))
-						.frame(width: artworkSize, height: artworkSize)
-					Text(track.title)
-						.foregroundColor(.primary)
-						.multilineTextAlignment(.center)
-						.lineLimit(5)
-						.frame(width: artworkSize)
-				}
-			}
+			artwork
+				.hoverPlayButton(artworkSize: artworkSize, action: play)
 			HStack {
 				Text(track.title)
 				if let version = track.version {
@@ -57,11 +45,38 @@ struct TrackGridItem: View {
 		.padding(5)
 		.help(toolTipString)
 		.onTapGesture(count: 2, perform: play)
+		.onTapGesture(count: 1, perform: open)
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isButton)
 		.accessibilityAction(.default, play)
+		.accessibilityAction(named: "Go to Album", open)
 		.contextMenu {
 			TrackContextMenu(track: track, session: session, player: player)
+		}
+	}
+
+	@Environment(ViewState.self) private var viewState
+
+	/// A track card opens the album it belongs to; the hover button and a double click play it.
+	private func open() {
+		viewState.push(album: track.album)
+	}
+
+	@ViewBuilder
+	private var artwork: some View {
+		if let coverUrl = track.album.getCoverUrl(session: session, resolution: 320) {
+			ArtworkImage(url: coverUrl, size: artworkSize, showsShadow: false)
+		} else {
+			ZStack {
+				Rectangle()
+					.foregroundColor(Color.secondary.opacity(0.15))
+					.frame(width: artworkSize, height: artworkSize)
+				Text(track.title)
+					.foregroundColor(.primary)
+					.multilineTextAlignment(.center)
+					.lineLimit(5)
+					.frame(width: artworkSize)
+			}
 		}
 	}
 

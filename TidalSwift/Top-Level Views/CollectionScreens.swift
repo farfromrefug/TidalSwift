@@ -100,11 +100,24 @@ struct CollectionPlaylists: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter playlists", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionPlaylistSort.allCases, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedPlaylists,
+						noun: "playlist",
+						notDownloaded: { playlists in
+							var missing: [Playlist] = []
+							for playlist in playlists where await !session.helpers.offline.isPlaylistOffline(playlist: playlist) {
+								missing.append(playlist)
+							}
+							return missing
+						},
+						download: { await DownloadBatch.playlists($0, session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)
@@ -235,11 +248,24 @@ struct CollectionAlbums: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter albums", text: $filterText)
+				} controls: {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedAlbums,
+						noun: "album",
+						notDownloaded: { albums in
+							var missing: [Album] = []
+							for album in albums where await !session.helpers.offline.isAlbumOffline(album: album) {
+								missing.append(album)
+							}
+							return missing
+						},
+						download: { await DownloadBatch.albums($0, session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)
@@ -325,6 +351,8 @@ private struct CollectionTrackRowModel: Identifiable {
 }
 
 struct CollectionTracks: View {
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let session: Session
 	let player: Player
 
@@ -391,11 +419,22 @@ struct CollectionTracks: View {
 				if !displayedRows.isEmpty {
 					PlayShuffleHeader(onPlay: play, onShuffle: shuffle)
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter tracks", text: $filterText)
+				} controls: {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption, triggerStyle: .label)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
+					BulkDownloadMenu(
+						items: displayedRows,
+						noun: "track",
+						notDownloaded: { rows in
+							// One read of the stored ids, not one per row.
+							let stored = Set(session.helpers.offline.offlineTrackIds() ?? [])
+							return rows.filter { !stored.contains($0.track.id) }
+						},
+						download: { await DownloadBatch.tracks($0.map(\.track), session: session) }
+					)
 				}
 				content
 				Spacer(minLength: 0)
@@ -479,14 +518,18 @@ struct CollectionTracks: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			Text("ARTIST")
 				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("ALBUM")
-				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("DATE ADDED")
-				.frame(width: 90, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text("ALBUM")
+					.frame(maxWidth: .infinity, alignment: .leading)
+				Text("DATE ADDED")
+					.frame(width: 90, alignment: .leading)
+			}
 			Text("TIME")
 				.frame(width: 52, alignment: .trailing)
-			Text("BPM")
-				.frame(width: 44, alignment: .trailing)
+			if showAudioMetadata && !layoutMode.isCompact {
+				Text("BPM")
+					.frame(width: 44, alignment: .trailing)
+			}
 			Color.clear
 				.frame(width: 76, height: 1)
 		}
@@ -524,6 +567,8 @@ struct CollectionTracks: View {
 /// context menu) but lays the track out as fixed columns and adds the row
 /// number, the date added and BPM.
 private struct CollectionTrackRow: View {
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let track: Track
 	let index: Int
 	let dateAdded: Date?
@@ -554,17 +599,21 @@ private struct CollectionTrackRow: View {
 			Text(track.artists.formArtistString())
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.help(track.artists.formArtistString())
-			Text(track.album.title)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.help(track.album.title)
-			Text(dateAdded.map(relativeDateAddedString) ?? "-")
-				.frame(width: 90, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text(track.album.title)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.help(track.album.title)
+				Text(dateAdded.map(relativeDateAddedString) ?? "-")
+					.frame(width: 90, alignment: .leading)
+			}
 			Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
 				.frame(width: 52, alignment: .trailing)
 				.monospacedDigit()
-			Text(track.bpm.map(String.init) ?? "-")
-				.frame(width: 44, alignment: .trailing)
-				.monospacedDigit()
+			if showAudioMetadata && !layoutMode.isCompact {
+				Text(track.bpm.map(String.init) ?? "-")
+					.frame(width: 44, alignment: .trailing)
+					.monospacedDigit()
+			}
 			actions
 				.frame(width: 76)
 		}
@@ -776,8 +825,9 @@ struct CollectionVideos: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter videos", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionVideoSort.allCases, label: { $0.label }, selection: $sortOption)
 				}
 				content
@@ -857,8 +907,9 @@ struct CollectionProfiles: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter profiles", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionProfileSort.allCases, label: { $0.label }, selection: $sortOption)
 				}
 				content
@@ -1022,7 +1073,7 @@ struct CollectionMixes: View {
 // MARK: - Shared
 
 /// Shown when a filter matches nothing, so the screen never goes blank.
-private struct CollectionNoResultsState: View {
+struct CollectionNoResultsState: View {
 	var body: some View {
 		CollectionEmptyState(systemImage: "magnifyingglass", message: "No results match your filter.")
 	}

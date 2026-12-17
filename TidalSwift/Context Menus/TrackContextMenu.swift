@@ -133,14 +133,6 @@ struct TrackContextMenu: View {
 				}
 				Divider()
 				if track.streamReady {
-					Button {
-						Task {
-							print("Download")
-							_ = await session.helpers.download.download(track: track, audioQuality: player.nextAudioQuality)
-						}
-					} label: {
-						Text("Download")
-					}
 					if isOffline {
 						Button {
 							Task {
@@ -150,7 +142,14 @@ struct TrackContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Remove from offline")
+							Text("Remove Download")
+						}
+						Button {
+							if let file = session.helpers.offline.libraryFileURL(forTrackId: track.id) {
+								NSWorkspace.shared.activateFileViewerSelecting([file])
+							}
+						} label: {
+							Text("Show in Finder")
 						}
 					} else {
 						Button {
@@ -161,7 +160,7 @@ struct TrackContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Make available offline")
+							Text("Download")
 						}
 					}
 					Divider()
@@ -208,6 +207,15 @@ struct TrackContextMenu: View {
 						Pasteboard.copy(string: track.url.absoluteString)
 					} label: {
 						Text("Copy URL")
+					}
+					if BlockedContent.shared.isTrackBlocked(track.id) {
+						Button("Unblock Track") {
+							BlockedContent.shared.unblock(.init(kind: .track, itemId: track.id, name: track.title))
+						}
+					} else {
+						Button("Block Track") {
+							BlockedContent.shared.block(.init(kind: .track, itemId: track.id, name: track.title))
+						}
 					}
 				}
 			}

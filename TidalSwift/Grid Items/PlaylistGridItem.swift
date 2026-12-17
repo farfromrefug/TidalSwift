@@ -98,6 +98,7 @@ struct PlaylistGridItem: View {
 						.padding(5)
 				}
 			}
+			.hoverPlayButton(artworkSize: artworkSize, action: play)
 			.overlay(alignment: .topLeading) {
 				if let badge {
 					Text(badge)

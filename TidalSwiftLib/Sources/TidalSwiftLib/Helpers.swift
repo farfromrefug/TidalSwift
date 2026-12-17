@@ -20,6 +20,7 @@ public class Helpers {
 		self.metadata = Metadata(session: session)
 		self.offline = Offline(session: session, downloadStatus: downloadStatus, offlineLibraryRoot: offlineLibraryRoot)
 		self.download = Download(session: session, metadata: self.metadata, downloadStatus: downloadStatus)
+		self.offline.metadata = self.metadata
 	}
 
 	/// The newest albums of the user's favourite artists.

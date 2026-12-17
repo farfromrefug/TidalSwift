@@ -37,6 +37,8 @@ struct PageTarget: Codable, Equatable {
 /// further batches are fetched with `offset = items.count` as the user scrolls
 /// to the bottom, stopping once a batch adds nothing new or comes back short.
 struct ViewAllPage: View {
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let target: ViewAllTarget
 	let session: Session
 	let player: Player
@@ -207,14 +209,18 @@ struct ViewAllPage: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			Text("ARTIST")
 				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("ALBUM")
-				.frame(maxWidth: .infinity, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text("ALBUM")
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 			Text("TIME")
 				.frame(width: 52, alignment: .trailing)
-			Text("BPM")
-				.frame(width: 44, alignment: .trailing)
-			Text("KEY")
-				.frame(width: 44, alignment: .center)
+			if showAudioMetadata && !layoutMode.isCompact {
+				Text("BPM")
+					.frame(width: 44, alignment: .trailing)
+				Text("KEY")
+					.frame(width: 44, alignment: .center)
+			}
 			Color.clear
 				.frame(width: 84, height: 1)
 		}
@@ -328,6 +334,10 @@ private struct ViewAllTrackRow: View {
 	let session: Session
 	let player: Player
 
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@AppStorage(AppPreferences.alphanumericKeysKey) private var alphanumericKeys = true
+	@Environment(\.layoutMode) private var layoutMode
+
 	@Environment(QueueInfo.self) private var queueInfo
 	@Environment(PlaybackInfo.self) private var playbackInfo
 	@State private var isFavorite: Bool?
@@ -348,17 +358,21 @@ private struct ViewAllTrackRow: View {
 				Text(track.artists.formArtistString())
 					.frame(maxWidth: .infinity, alignment: .leading)
 					.help(track.artists.formArtistString())
-				Text(track.album.title)
-					.frame(maxWidth: .infinity, alignment: .leading)
-					.help(track.album.title)
+				if !layoutMode.isCompact {
+					Text(track.album.title)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.help(track.album.title)
+				}
 				Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
 					.frame(width: 52, alignment: .trailing)
 					.monospacedDigit()
-				Text(track.bpm.map(String.init) ?? "-")
-					.frame(width: 44, alignment: .trailing)
-					.monospacedDigit()
-				keyPill
-					.frame(width: 44)
+				if showAudioMetadata && !layoutMode.isCompact {
+					Text(track.bpm.map(String.init) ?? "-")
+						.frame(width: 44, alignment: .trailing)
+						.monospacedDigit()
+					keyPill
+						.frame(width: 44)
+				}
 			}
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel(accessibilityLabel)
@@ -463,7 +477,7 @@ private struct ViewAllTrackRow: View {
 			Text("-")
 				.foregroundColor(.secondary)
 		} else {
-			Text(track.camelotKey)
+			Text(track.displayKey(alphanumeric: alphanumericKeys))
 				.font(.caption2)
 				.fontWeight(.semibold)
 				.foregroundColor(.white)

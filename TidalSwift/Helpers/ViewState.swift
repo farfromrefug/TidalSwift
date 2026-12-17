@@ -16,6 +16,7 @@ enum ViewType: String, Codable {
 	case explore = "Explore"
 	case feed = "Feed"
 	case collection = "Collection"
+	case downloads = "Downloads"
 
 	// Collection destinations.
 	case collectionMixes = "Mixes & Radio"
@@ -103,7 +104,7 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 
 	func isBase() -> Bool {
 		viewType == .music || viewType == .explore ||
-			viewType == .feed || viewType == .collection ||
+			viewType == .feed || viewType == .collection || viewType == .downloads ||
 			viewType == .collectionMixes || viewType == .collectionPlaylists ||
 			viewType == .collectionAlbums || viewType == .collectionTracks ||
 			viewType == .collectionVideos || viewType == .collectionProfiles ||
@@ -120,11 +121,17 @@ final class ViewState {
 	var cache: ViewCache
 
 	var searchTerm: String = ""
+	/// The feed the Music screen shows. "For you" is the one a user expects first.
+	var musicTab: MusicTab = .forYou
 	var stack: [TidalSwiftView] = [] { didSet { hasUnsavedChanges = true } }
 	var history: [TidalSwiftView] = []
 	var forwardStack: [TidalSwiftView] = []
 	var maxHistoryItems: Int = 100
 	@ObservationIgnored var hasUnsavedChanges = false
+
+	/// Bumped by `reloadCurrentView()`. `DetailView` keys the screen on it, so the pages that
+	/// fetch on appear start over instead of showing what they already hold.
+	var reloadToken = 0
 
 	var refreshTask: Task<Void, Never>?
 	var lastSearchTerm: String = ""

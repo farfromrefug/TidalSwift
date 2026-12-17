@@ -146,7 +146,7 @@ struct AlbumContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Remove from Offline")
+							Text("Remove Download")
 						}
 					} else {
 						Button {
@@ -157,18 +157,10 @@ struct AlbumContextMenu: View {
 								NotificationCenter.default.post(name: .offlineChanged, object: nil)
 							}
 						} label: {
-							Text("Add to Offline")
+							Text("Download")
 						}
 					}
 
-					Button {
-						Task {
-							print("Download")
-							_ = await session.helpers.download.download(album: album)
-						}
-					} label: {
-						Text("Download")
-					}
 				}
 			}
 		}

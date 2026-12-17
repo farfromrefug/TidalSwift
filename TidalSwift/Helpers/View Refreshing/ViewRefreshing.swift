@@ -26,6 +26,9 @@ extension ViewState {
 			feed()
 		case .collection:
 			placeholder(for: .collection)
+		case .downloads:
+			// The screen reads the offline library itself and follows `.offlineChanged`.
+			placeholder(for: .downloads)
 
 		case .collectionMixes:
 			collectionMixes()
@@ -65,6 +68,22 @@ extension ViewState {
 		case nil:
 			doNothing()
 		}
+	}
+
+	/// The user asked for fresh data: drops what the page-style screens cached, rebuilds them,
+	/// and refetches the rest. `refreshCurrentView()` alone serves the screens that are
+	/// refreshed in passing (a favourite toggled, an offline change).
+	func reloadCurrentView() {
+		if let path = stack.last?.pageTarget?.path {
+			cache.pages[path] = nil
+		}
+		reloadToken += 1
+		refreshCurrentView()
+	}
+
+	/// Whether the screen on top is fetching, for the toolbar's refresh indicator.
+	var isReloading: Bool {
+		stack.last?.loadingState == .loading
 	}
 
 	// Only replaces if actually different

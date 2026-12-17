@@ -26,6 +26,8 @@ Keep app-facing code in `TidalSwift/...` and platform-agnostic API/domain logic 
 - `QueueInfo.swift` — observable queue state
 - `SortingState.swift` — observable sort preferences
 
+`AppPreferences` (`Helpers/AppPreferences.swift`) holds the `UserDefaults` keys the player and the shell read outside a view, which views bind with `@AppStorage` using the same constants. `LayoutMode` (`Helpers/LayoutMode.swift`) is measured once by the main window and read by screens through `\.layoutMode`; see `docs/adaptive-layout.md` and `docs/ux-overhaul.md`.
+
 All state objects are `@Observable` classes, injected with `.environment(_:)` and read via `@Environment(Type.self)` (or passed directly, with `@Bindable` where a view needs bindings). Persisted properties set an `@ObservationIgnored` `hasUnsavedChanges` flag in `didSet`. `TidalSwiftAppModel` in `TidalSwiftApp.swift` owns all instances and saves flagged state to UserDefaults via JSON encoding from a 10-second task loop and on app quit. The project doesn't use Combine.
 
 **Player (`TidalSwift/Player.swift`):** Thin `AVPlayer` wrapper that manages the playback queue, shuffle, repeat, and stream URL resolution. Each track is resolved through `PlaybackRoutingPolicy.routes`, which leads with Tidal's HLS manifest and keeps the direct `streamUrl` ladder as the fallback.
