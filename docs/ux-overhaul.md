@@ -22,10 +22,29 @@ Allow explicit content, Blocked (a local list of artists and tracks, managed fro
 (`SMAppService`), Audio metadata, Alphanumeric keys, Player background (Color or Blur), AirPlay (the system route picker).
 The Language row opens System Settings, since the app is not localised.
 
+## ListenBrainz scrobbling
+
+`Helpers/Scrobbler.swift` follows playback (the player's 1 s time observer calls `tick`), `TidalSwiftLib/ListenBrainz.swift` is
+the client and `TidalSwiftLib/PlayTracker.swift` the rule.
+
+- **Why not Last.fm.** Every Last.fm auth call, the browser approval page included, needs an API key and a secret, and new keys
+  require a Last.fm Pro subscription from 1 December 2026. ListenBrainz needs only the user's own token.
+- **Connecting.** Settings ▸ General ▸ Connect takes the token from listenbrainz.org/settings and an optional server address
+  (default `https://api.listenbrainz.org`, any server speaking the ListenBrainz API works). The token is checked with
+  `GET /1/validate-token` and kept in the Keychain (`KeychainStore`); server and user name are in `UserDefaults`.
+- **When a play counts** (`PlayTracker`): the track is longer than 30 s and has been listened to for half its length or
+  4 minutes, whichever is less. Listening is accumulated from position ticks of at most 3 s, so pause, buffering and seeks add
+  nothing. A counted track that restarts at 0 (repeat one, a replay) is a new play. `listened_at` is when the play began.
+- **What is sent.** Artist names (all credited ones, joined for `artist_name` and listed in `artist_names`), plain title, album,
+  duration, ISRC and the TIDAL URL, with `music_service: tidal.com` and `submission_client: TidalSwift`. The ISRC lets the
+  server match the recording in MusicBrainz.
+- **Delivery.** Counted plays go into a queue kept in `UserDefaults` (capped at 1000) and are sent as `single` or `import`. A
+  network failure, 429 or 5xx leaves them queued for the next listen or launch; any other refusal drops the batch so it cannot
+  block later plays; a 401 disconnects and keeps the queue.
+
 ## Left out, and why
 
 - **Allow AI content**: the track model has no AI flag, so there is nothing to filter on.
-- **Last.fm**: scrobbling needs a Last.fm API key and secret that the app does not ship.
 - **Purchases** in the sidebar: no endpoint has been researched yet.
 
 ## Not verified at runtime
