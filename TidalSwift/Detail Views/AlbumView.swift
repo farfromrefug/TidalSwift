@@ -155,6 +155,16 @@ struct AlbumView: View {
 						PlayShuffleHeader(onPlay: { play(album, tracks: tracks, shuffled: false) },
 										  onShuffle: { play(album, tracks: tracks, shuffled: true) })
 							.disabled(tracks.isEmpty)
+						ItemDownloadMenu(
+							isOffline: isOffline,
+							onToggleOffline: { toggleOffline(album) },
+							onDownloadMissing: {
+								Task { await session.helpers.offline.syncAllOfflinePlaylistsAndFavoriteTracks() }
+							},
+							onSaveFiles: {
+								Task { _ = await session.helpers.download.download(album: album) }
+							}
+						)
 						Spacer(minLength: 0)
 					}
 					.padding(.horizontal, 20)
@@ -235,6 +245,21 @@ extension AlbumView {
 				.frame(width: 100, height: 100)
 				.overlay(Image(systemName: "music.note").font(.largeTitle).foregroundColor(.secondary))
 				.accessibilityHidden(true)
+		}
+	}
+
+	fileprivate func toggleOffline(_ album: Album) {
+		Task {
+			if isOffline {
+				await album.removeOffline(session: session)
+			} else {
+				await album.addOffline(session: session)
+				// `add(album:)` returns early when the album or track fetch fails, leaving the
+				// album unmarked, so the re-read decides what the button shows.
+				isOffline = await album.isOffline(session: session)
+			}
+			viewState.refreshCurrentView()
+			NotificationCenter.default.post(name: .offlineChanged, object: nil)
 		}
 	}
 

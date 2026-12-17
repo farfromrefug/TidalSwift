@@ -38,6 +38,7 @@ struct PageTarget: Codable, Equatable {
 /// to the bottom, stopping once a batch adds nothing new or comes back short.
 struct ViewAllPage: View {
 	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let target: ViewAllTarget
 	let session: Session
 	let player: Player
@@ -208,11 +209,13 @@ struct ViewAllPage: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			Text("ARTIST")
 				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("ALBUM")
-				.frame(maxWidth: .infinity, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text("ALBUM")
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 			Text("TIME")
 				.frame(width: 52, alignment: .trailing)
-			if showAudioMetadata {
+			if showAudioMetadata && !layoutMode.isCompact {
 				Text("BPM")
 					.frame(width: 44, alignment: .trailing)
 				Text("KEY")
@@ -333,6 +336,7 @@ private struct ViewAllTrackRow: View {
 
 	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
 	@AppStorage(AppPreferences.alphanumericKeysKey) private var alphanumericKeys = true
+	@Environment(\.layoutMode) private var layoutMode
 
 	@Environment(QueueInfo.self) private var queueInfo
 	@Environment(PlaybackInfo.self) private var playbackInfo
@@ -354,13 +358,15 @@ private struct ViewAllTrackRow: View {
 				Text(track.artists.formArtistString())
 					.frame(maxWidth: .infinity, alignment: .leading)
 					.help(track.artists.formArtistString())
-				Text(track.album.title)
-					.frame(maxWidth: .infinity, alignment: .leading)
-					.help(track.album.title)
+				if !layoutMode.isCompact {
+					Text(track.album.title)
+						.frame(maxWidth: .infinity, alignment: .leading)
+						.help(track.album.title)
+				}
 				Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
 					.frame(width: 52, alignment: .trailing)
 					.monospacedDigit()
-				if showAudioMetadata {
+				if showAudioMetadata && !layoutMode.isCompact {
 					Text(track.bpm.map(String.init) ?? "-")
 						.frame(width: 44, alignment: .trailing)
 						.monospacedDigit()

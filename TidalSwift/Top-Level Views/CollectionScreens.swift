@@ -100,8 +100,9 @@ struct CollectionPlaylists: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter playlists", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionPlaylistSort.allCases, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
@@ -241,8 +242,9 @@ struct CollectionAlbums: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter albums", text: $filterText)
+				} controls: {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
@@ -338,6 +340,7 @@ private struct CollectionTrackRowModel: Identifiable {
 
 struct CollectionTracks: View {
 	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let session: Session
 	let player: Player
 
@@ -404,8 +407,9 @@ struct CollectionTracks: View {
 				if !displayedRows.isEmpty {
 					PlayShuffleHeader(onPlay: play, onShuffle: shuffle)
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter tracks", text: $filterText)
+				} controls: {
 					SortMenu(options: sortOptions, label: { $0.label }, selection: $sortOption, triggerStyle: .label)
 					Toggle("Downloaded only", isOn: $showDownloadedOnly)
 						.toggleStyle(.checkbox)
@@ -498,13 +502,15 @@ struct CollectionTracks: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			Text("ARTIST")
 				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("ALBUM")
-				.frame(maxWidth: .infinity, alignment: .leading)
-			Text("DATE ADDED")
-				.frame(width: 90, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text("ALBUM")
+					.frame(maxWidth: .infinity, alignment: .leading)
+				Text("DATE ADDED")
+					.frame(width: 90, alignment: .leading)
+			}
 			Text("TIME")
 				.frame(width: 52, alignment: .trailing)
-			if showAudioMetadata {
+			if showAudioMetadata && !layoutMode.isCompact {
 				Text("BPM")
 					.frame(width: 44, alignment: .trailing)
 			}
@@ -546,6 +552,7 @@ struct CollectionTracks: View {
 /// number, the date added and BPM.
 private struct CollectionTrackRow: View {
 	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
+	@Environment(\.layoutMode) private var layoutMode
 	let track: Track
 	let index: Int
 	let dateAdded: Date?
@@ -576,15 +583,17 @@ private struct CollectionTrackRow: View {
 			Text(track.artists.formArtistString())
 				.frame(maxWidth: .infinity, alignment: .leading)
 				.help(track.artists.formArtistString())
-			Text(track.album.title)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.help(track.album.title)
-			Text(dateAdded.map(relativeDateAddedString) ?? "-")
-				.frame(width: 90, alignment: .leading)
+			if !layoutMode.isCompact {
+				Text(track.album.title)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.help(track.album.title)
+				Text(dateAdded.map(relativeDateAddedString) ?? "-")
+					.frame(width: 90, alignment: .leading)
+			}
 			Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
 				.frame(width: 52, alignment: .trailing)
 				.monospacedDigit()
-			if showAudioMetadata {
+			if showAudioMetadata && !layoutMode.isCompact {
 				Text(track.bpm.map(String.init) ?? "-")
 					.frame(width: 44, alignment: .trailing)
 					.monospacedDigit()
@@ -800,8 +809,9 @@ struct CollectionVideos: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter videos", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionVideoSort.allCases, label: { $0.label }, selection: $sortOption)
 				}
 				content
@@ -881,8 +891,9 @@ struct CollectionProfiles: View {
 					Spacer()
 					LoadingSpinner()
 				}
-				HStack(spacing: 12) {
+				FilterBar {
 					FilterField(placeholder: "Filter profiles", text: $filterText)
+				} controls: {
 					SortMenu(options: CollectionProfileSort.allCases, label: { $0.label }, selection: $sortOption)
 				}
 				content

@@ -45,12 +45,21 @@ struct TrackGridItem: View {
 		.padding(5)
 		.help(toolTipString)
 		.onTapGesture(count: 2, perform: play)
+		.onTapGesture(count: 1, perform: open)
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isButton)
 		.accessibilityAction(.default, play)
+		.accessibilityAction(named: "Go to Album", open)
 		.contextMenu {
 			TrackContextMenu(track: track, session: session, player: player)
 		}
+	}
+
+	@Environment(ViewState.self) private var viewState
+
+	/// A track card opens the album it belongs to; the hover button and a double click play it.
+	private func open() {
+		viewState.push(album: track.album)
 	}
 
 	@ViewBuilder
