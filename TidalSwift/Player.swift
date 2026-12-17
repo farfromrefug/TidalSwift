@@ -46,6 +46,11 @@ class Player {
 					self.playbackInfo.fraction = CGFloat(self.fraction())
 					self.playbackInfo.playbackTimeInfo = self.playbackTimeInfo()
 					self.playbackInfo.playbackPosition = self.currentPlaybackPosition()
+					Scrobbler.shared.tick(
+						track: self.queueInfo.currentItem?.track,
+						playing: self.playbackInfo.playing,
+						position: self.playbackInfo.playbackPosition
+					)
 				}
 			}
 		}

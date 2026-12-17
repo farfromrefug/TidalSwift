@@ -27,6 +27,8 @@ enum AppPreferences {
 	static let hideDockIconKey = "hideDockIcon"
 	static let lyricsOverlayKey = "lyricsOverlayEnabled"
 	static let playerBackgroundKey = "playerBackgroundStyle"
+	/// Send plays to ListenBrainz while an account is connected.
+	static let scrobbleEnabledKey = "scrobbleEnabled"
 
 	static var autoplayEnabled: Bool { bool(autoplayKey, default: true) }
 	static var normalizeVolume: Bool { bool(normalizeVolumeKey, default: false) }
@@ -35,6 +37,7 @@ enum AppPreferences {
 	static var keepRunningInMenuBar: Bool { bool(keepRunningInMenuBarKey, default: true) }
 	static var hideDockIcon: Bool { bool(hideDockIconKey, default: false) }
 	static var showAudioMetadata: Bool { bool(showAudioMetadataKey, default: true) }
+	static var scrobbleEnabled: Bool { bool(scrobbleEnabledKey, default: true) }
 	static var outputDeviceUID: String {
 		UserDefaults.standard.string(forKey: outputDeviceKey) ?? ""
 	}

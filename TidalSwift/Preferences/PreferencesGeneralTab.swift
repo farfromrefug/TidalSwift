@@ -146,19 +146,7 @@ struct PreferencesGeneralTab: View {
 			}
 
 			Section("Connect") {
-				HStack {
-					VStack(alignment: .leading) {
-						Text("Last.fm")
-							.foregroundStyle(.secondary)
-						Text("Scrobbling needs a Last.fm API account that this app does not ship with, so it is not available yet.")
-							.font(.caption)
-							.foregroundStyle(.secondary)
-					}
-					Spacer()
-					Button("Connect") {}
-						.disabled(true)
-				}
-				.disabled(true)
+				ListenBrainzSettings()
 			}
 
 			Section("Preferences") {
