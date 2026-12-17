@@ -1575,6 +1575,17 @@ struct TidalSwiftCommands: Commands {
 		}
 
 		CommandGroup(after: .toolbar) {
+			Button("Back") {
+				appModel.viewState.back()
+			}
+			.keyboardShortcut("[", modifiers: .command)
+			.disabled(!appModel.viewState.canGoBack)
+			Button("Forward") {
+				appModel.viewState.forward()
+			}
+			.keyboardShortcut("]", modifiers: .command)
+			.disabled(!appModel.viewState.canGoForward)
+			Divider()
 			Button("Refresh") {
 				appModel.viewState.reloadCurrentView()
 			}
