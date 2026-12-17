@@ -146,9 +146,25 @@ struct NowPlayingAmbientLayer: View {
 	@Environment(PlaybackInfo.self) private var playbackInfo
 	@Environment(QueueInfo.self) private var queueInfo
 
+	@AppStorage(AppPreferences.playerBackgroundKey) private var background = PlayerBackgroundStyle.color.rawValue
+
 	var body: some View {
-		Rectangle()
-			.fill(playbackInfo.ambientColor)
+		ZStack {
+			Rectangle()
+				.fill(playbackInfo.ambientColor)
+			if background == PlayerBackgroundStyle.blur.rawValue, let artworkUrl {
+				// The cover itself, scaled past the edges and blurred until only its colours
+				// and shapes remain, over the wash so text keeps its contrast.
+				GeometryReader { geometry in
+					ArtworkImage(url: artworkUrl, size: max(geometry.size.width, geometry.size.height), cornerRadius: 0, showsShadow: false)
+						.frame(width: geometry.size.width, height: geometry.size.height)
+						.clipped()
+						.blur(radius: 70)
+						.opacity(0.55)
+				}
+				.clipped()
+			}
+		}
 			.ignoresSafeArea()
 			.allowsHitTesting(false)
 			// Recompute when the track changes; the URL is the cache key, so a

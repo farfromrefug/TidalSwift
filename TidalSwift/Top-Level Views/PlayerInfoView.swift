@@ -102,13 +102,9 @@ struct PlayerInfoView: View {
 							}
 						}
 					#endif
-					Button {
-					} label: {
-						Image(systemName: "airplayaudio")
-					}
-					.buttonStyle(.plain)
-					.disabled(true)
-					.help("Coming soon")
+					AirPlayButton()
+						.frame(width: 28, height: 28)
+						.help("AirPlay")
 
 					#if canImport(AppKit)
 					Button {

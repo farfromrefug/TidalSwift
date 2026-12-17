@@ -423,6 +423,8 @@ struct TopView: View {
 	@State private var favoritedPlaylistUuids: Set<String> = []
 	@State private var loadingState: LoadingState = .loading
 	@State private var isLoggedIn: Bool = true
+	@State private var showingNewPlaylist = false
+	@AppStorage("SidebarPlaylistSort") private var playlistSort = SidebarPlaylistSort.dateAdded
 
 	var body: some View {
 		VStack {
@@ -475,7 +477,7 @@ struct TopView: View {
 						)
 						.listRowBackground(Color.clear)
 					} else {
-						ForEach(allPlaylists) { playlist in
+						ForEach(playlistSort.sorted(allPlaylists)) { playlist in
 							SidebarPlaylistRow(
 								playlist: playlist,
 								session: session,
@@ -486,13 +488,35 @@ struct TopView: View {
 						}
 					}
 				} header: {
-					HStack {
+					HStack(spacing: 10) {
 						Text("All playlists")
 						Spacer()
-						Image(systemName: "plus")
-							.help("Create playlist (coming soon)")
-						Image(systemName: "arrow.up.arrow.down")
-							.help("Sort playlists (coming soon)")
+						Button {
+							showingNewPlaylist = true
+						} label: {
+							Image(systemName: "plus")
+						}
+						.buttonStyle(.plain)
+						.help("Create playlist")
+						.accessibilityLabel("Create playlist")
+						.popover(isPresented: $showingNewPlaylist, arrowEdge: .bottom) {
+							NewPlaylistPopover(session: session) { playlist in
+								viewState.push(playlist: playlist)
+							}
+						}
+						Menu {
+							Picker("Sort by", selection: $playlistSort) {
+								ForEach(SidebarPlaylistSort.allCases) { option in
+									Text(option.title).tag(option)
+								}
+							}
+						} label: {
+							Image(systemName: "arrow.up.arrow.down")
+						}
+						.menuStyle(.borderlessButton)
+						.menuIndicator(.hidden)
+						.fixedSize()
+						.help("Sort playlists")
 					}
 					.listRowBackground(Color.clear)
 				}

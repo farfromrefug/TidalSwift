@@ -337,6 +337,7 @@ private struct CollectionTrackRowModel: Identifiable {
 }
 
 struct CollectionTracks: View {
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
 	let session: Session
 	let player: Player
 
@@ -503,8 +504,10 @@ struct CollectionTracks: View {
 				.frame(width: 90, alignment: .leading)
 			Text("TIME")
 				.frame(width: 52, alignment: .trailing)
-			Text("BPM")
-				.frame(width: 44, alignment: .trailing)
+			if showAudioMetadata {
+				Text("BPM")
+					.frame(width: 44, alignment: .trailing)
+			}
 			Color.clear
 				.frame(width: 76, height: 1)
 		}
@@ -542,6 +545,7 @@ struct CollectionTracks: View {
 /// context menu) but lays the track out as fixed columns and adds the row
 /// number, the date added and BPM.
 private struct CollectionTrackRow: View {
+	@AppStorage(AppPreferences.showAudioMetadataKey) private var showAudioMetadata = true
 	let track: Track
 	let index: Int
 	let dateAdded: Date?
@@ -580,9 +584,11 @@ private struct CollectionTrackRow: View {
 			Text(secondsToHoursMinutesSecondsString(seconds: track.duration))
 				.frame(width: 52, alignment: .trailing)
 				.monospacedDigit()
-			Text(track.bpm.map(String.init) ?? "-")
-				.frame(width: 44, alignment: .trailing)
-				.monospacedDigit()
+			if showAudioMetadata {
+				Text(track.bpm.map(String.init) ?? "-")
+					.frame(width: 44, alignment: .trailing)
+					.monospacedDigit()
+			}
 			actions
 				.frame(width: 76)
 		}

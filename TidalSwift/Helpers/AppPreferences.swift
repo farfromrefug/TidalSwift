@@ -26,6 +26,7 @@ enum AppPreferences {
 	/// Hides the Dock icon while the window is closed.
 	static let hideDockIconKey = "hideDockIcon"
 	static let lyricsOverlayKey = "lyricsOverlayEnabled"
+	static let playerBackgroundKey = "playerBackgroundStyle"
 
 	static var autoplayEnabled: Bool { bool(autoplayKey, default: true) }
 	static var normalizeVolume: Bool { bool(normalizeVolumeKey, default: false) }
@@ -152,5 +153,16 @@ final class BlockedContent {
 
 	private func save() {
 		UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: Self.key)
+	}
+}
+
+import TidalSwiftLib
+
+extension Track {
+	/// The key as the Display setting wants it: Camelot ("8A") or the musical name ("Am", "F♯").
+	func displayKey(alphanumeric: Bool) -> String {
+		guard !alphanumeric, let key, !key.isEmpty else { return camelotKey }
+		let name = key.prefix(1).uppercased() + key.dropFirst().replacingOccurrences(of: "#", with: "♯")
+		return keyScale?.uppercased() == "MINOR" ? name + "m" : name
 	}
 }
