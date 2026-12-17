@@ -907,6 +907,16 @@ public final class Offline {
 		return true
 	}
 
+	/// Bytes the downloaded music takes. Counted from the store, once per track: the folder tree
+	/// holds hard links to the same data and would otherwise be counted twice.
+	public func storeSizeBytes() -> Int {
+		guard let files = localFilesByTrackId() else { return 0 }
+		return files.values.joined().reduce(0) { total, url in
+			let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+			return total + size
+		}
+	}
+
 	/// Rebuilds the whole tree from the store, for when files were changed by hand.
 	public func rebuildLibraryTree() {
 		projection.removeAll(root: libraryRoot)

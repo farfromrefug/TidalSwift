@@ -588,6 +588,8 @@ struct TopView: View {
 			.tag(SidebarSelection.view(.collectionVideos))
 		Label("Profiles", systemImage: "person.crop.circle")
 			.tag(SidebarSelection.view(.collectionProfiles))
+		Label("Downloads", systemImage: "arrow.down.circle")
+			.tag(SidebarSelection.view(.downloads))
 		Label("Purchases", systemImage: "tag")
 			.disabled(true)
 			.selectionDisabled()
@@ -650,6 +652,9 @@ struct DetailView: View {
 							FeedView(session: session, player: player)
 						} else if viewType == .collection {
 							ComingSoonView(title: "Collection")
+						}
+						else if viewType == .downloads {
+							DownloadsView(session: session, player: player)
 						}
 
 						// Search

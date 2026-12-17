@@ -16,6 +16,7 @@ enum ViewType: String, Codable {
 	case explore = "Explore"
 	case feed = "Feed"
 	case collection = "Collection"
+	case downloads = "Downloads"
 
 	// Collection destinations.
 	case collectionMixes = "Mixes & Radio"
@@ -103,7 +104,7 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 
 	func isBase() -> Bool {
 		viewType == .music || viewType == .explore ||
-			viewType == .feed || viewType == .collection ||
+			viewType == .feed || viewType == .collection || viewType == .downloads ||
 			viewType == .collectionMixes || viewType == .collectionPlaylists ||
 			viewType == .collectionAlbums || viewType == .collectionTracks ||
 			viewType == .collectionVideos || viewType == .collectionProfiles ||

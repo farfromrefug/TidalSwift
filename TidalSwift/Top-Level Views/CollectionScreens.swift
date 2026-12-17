@@ -1073,7 +1073,7 @@ struct CollectionMixes: View {
 // MARK: - Shared
 
 /// Shown when a filter matches nothing, so the screen never goes blank.
-private struct CollectionNoResultsState: View {
+struct CollectionNoResultsState: View {
 	var body: some View {
 		CollectionEmptyState(systemImage: "magnifyingglass", message: "No results match your filter.")
 	}

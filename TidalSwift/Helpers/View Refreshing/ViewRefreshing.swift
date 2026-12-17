@@ -26,6 +26,9 @@ extension ViewState {
 			feed()
 		case .collection:
 			placeholder(for: .collection)
+		case .downloads:
+			// The screen reads the offline library itself and follows `.offlineChanged`.
+			placeholder(for: .downloads)
 
 		case .collectionMixes:
 			collectionMixes()
