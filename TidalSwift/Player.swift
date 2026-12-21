@@ -120,6 +120,14 @@ class Player {
 		return track.explicit && !AppPreferences.allowExplicit
 	}
 
+	/// Turns a track or an artist away. When that takes out the track playing, playback moves on at once.
+	func block(_ entry: BlockedContent.Entry) {
+		BlockedContent.shared.block(entry)
+		if let current = queueInfo.currentItem?.track, isBlocked(current) {
+			next()
+		}
+	}
+
 	// MARK: Prefetching
 
 	/// Lazy because its closures read this player's live settings.

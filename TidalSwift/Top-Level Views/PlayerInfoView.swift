@@ -84,6 +84,9 @@ struct PlayerInfoView: View {
 					if queueInfo.queue.indices.contains(queueInfo.currentIndex) {
 						let track = queueInfo.queue[queueInfo.currentIndex].track
 						FavoriteButton(track: track, session: session, hitPadding: 6)
+						if queueInfo.source?.type == .mix {
+							BlockButton(track: track, player: player, hitPadding: 6)
+						}
 
 						if !isMinimal {
 							Menu {
@@ -239,6 +242,28 @@ struct FavoriteButton: View {
 				)
 			}
 		}
+	}
+}
+
+/// Turns the playing track away and moves on, for a radio or mix where there is no list
+/// to skip it from. The artist entries sit in the track's menu.
+struct BlockButton: View {
+	let track: Track
+	let player: Player
+	/// Extra hit-target padding around the glyph, as on `FavoriteButton`.
+	var hitPadding: CGFloat = 0
+
+	var body: some View {
+		Button {
+			player.block(.init(kind: .track, itemId: track.id, name: track.title))
+		} label: {
+			Image(systemName: "nosign")
+				.padding(hitPadding)
+				.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.help("Block Track")
+		.accessibilityLabel("Block Track")
 	}
 }
 

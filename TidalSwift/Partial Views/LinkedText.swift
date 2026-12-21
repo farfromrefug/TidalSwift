@@ -47,7 +47,13 @@ struct ArtistLinks: View {
 	let artists: [Artist]
 	let action: (Artist) -> Void
 
+	/// Credits with no name are left out: some mix items carry one, and it would lead the line with a separator.
+	private var namedArtists: [Artist] {
+		artists.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+	}
+
 	var body: some View {
+		let artists = namedArtists
 		HStack(spacing: 0) {
 			ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
 				if index > 0 {

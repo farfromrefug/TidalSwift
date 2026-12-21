@@ -83,7 +83,8 @@ extension Array where Element == Artist {
 extension Array where Element == Contributor {
 	public func formContributorString() -> String {
 		var contributorString: String = ""
-		let contributors = self
+		// Some mix items carry a credit with no name; joined in, it leaves a stray separator.
+		let contributors = self.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
 		guard !contributors.isEmpty else {
 			return contributorString
