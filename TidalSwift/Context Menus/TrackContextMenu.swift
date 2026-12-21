@@ -27,9 +27,10 @@ struct TrackContextMenu: View {
 
 	/// The credits that have a page worth opening. A "Various Artists" compilation
 	/// credit is skipped here as it is in the links, so the menu and the links
-	/// always offer the same artists.
+	/// always offer the same artists. So is a credit with no name, which some mix
+	/// items carry and which would show up as a blank entry.
 	private var linkedArtists: [Artist] {
-		track.artists.filter { $0.name != "Various Artists" }
+		track.artists.filter { $0.name != "Various Artists" && !$0.name.isEmpty }
 	}
 
 	init(track: Track, indexInPlaylist: Int? = nil, playlist: Playlist? = nil, session: Session, player: Player) {
@@ -38,6 +39,39 @@ struct TrackContextMenu: View {
 		self.player = player
 		self.indexInPlaylist = indexInPlaylist
 		self.playlist = playlist
+	}
+
+	/// One entry for a lone artist, a submenu naming each credit when there are several.
+	@ViewBuilder
+	private var blockArtistItems: some View {
+		if linkedArtists.count == 1, let artist = linkedArtists.first {
+			Button {
+				toggleBlock(artist)
+			} label: {
+				Text(BlockedContent.shared.isArtistBlocked(artist.id) ? "Unblock Artist" : "Block Artist")
+			}
+		} else if linkedArtists.count > 1 {
+			Menu {
+				ForEach(linkedArtists) { artist in
+					Button {
+						toggleBlock(artist)
+					} label: {
+						Text(BlockedContent.shared.isArtistBlocked(artist.id) ? "Unblock \(artist.name)" : artist.name)
+					}
+				}
+			} label: {
+				Text("Block Artist")
+			}
+		}
+	}
+
+	private func toggleBlock(_ artist: Artist) {
+		let entry = BlockedContent.Entry(kind: .artist, itemId: artist.id, name: artist.name)
+		if BlockedContent.shared.isArtistBlocked(artist.id) {
+			BlockedContent.shared.unblock(entry)
+		} else {
+			player.block(entry)
+		}
 	}
 
 	var body: some View {
@@ -208,15 +242,17 @@ struct TrackContextMenu: View {
 					} label: {
 						Text("Copy URL")
 					}
+					Divider()
 					if BlockedContent.shared.isTrackBlocked(track.id) {
 						Button("Unblock Track") {
 							BlockedContent.shared.unblock(.init(kind: .track, itemId: track.id, name: track.title))
 						}
 					} else {
 						Button("Block Track") {
-							BlockedContent.shared.block(.init(kind: .track, itemId: track.id, name: track.title))
+							player.block(.init(kind: .track, itemId: track.id, name: track.title))
 						}
 					}
+					blockArtistItems
 				}
 			}
 		}

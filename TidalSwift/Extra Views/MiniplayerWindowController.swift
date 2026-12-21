@@ -232,6 +232,10 @@ struct MiniplayerView: View {
 				if let track = queueInfo.currentItem?.track {
 					FavoriteButton(track: track, session: session)
 						.font(.system(size: 18))
+					if queueInfo.source?.type == .mix {
+						BlockButton(track: track, player: player)
+							.font(.system(size: 18))
+					}
 				}
 			}
 			if !queueInfo.queue.isEmpty {
