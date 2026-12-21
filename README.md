@@ -22,6 +22,8 @@ After downloading and unpacking the TidalSwift.zip, move the app to the Applicat
 xattr -d com.apple.quarantine /Applications/TidalSwift.app
 ```
 
+For a CI build, download the `TidalSwift-app` artifact from the workflow run and unpack it, then unpack the `TidalSwift.zip` inside. These builds are also unsigned and require the same first-launch steps.
+
 ## Audio quality
 
 Playback goes through Tidal's own playback service, the one the desktop app calls. The app logs in as the desktop client, and that is what makes the stereo renditions available at every tier; a session Tidal does not recognise is served Dolby Atmos instead. Tidal can answer that at any quality, but the app only plays Atmos at High or Max: below that it asks for the stereo rendition alone, and a track Tidal serves no stereo rendition for is skipped rather than played.

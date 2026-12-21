@@ -81,11 +81,26 @@ jobs:
           restore-keys: dd-${{ runner.os }}-
 
       - name: Build app
+        env:
+          CONFIGURATION: Release
         run: mise run build
+
+      - name: Verify universal binary
+        run: mise run verify-universal
+
+      - name: Package and verify app
+        run: |
+          ditto -c -k --keepParent .build/DerivedData/Build/Products/Release/TidalSwift.app TidalSwift.zip
+          ditto -x -k TidalSwift.zip "$RUNNER_TEMP/tidalswift-artifact-check"
+          executable="$RUNNER_TEMP/tidalswift-artifact-check/TidalSwift.app/Contents/MacOS/TidalSwift"
+          test -x "$executable"
+          lipo "$executable" -verify_arch arm64 x86_64
 
       # Manual QA gate: reviewers can download the app and test the PR locally.
       - name: Upload app artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: TidalSwift-app
-          path: .build/DerivedData/Build/Products/Debug/TidalSwift.app
+          path: TidalSwift.zip
+          if-no-files-found: error
+          compression-level: 0
