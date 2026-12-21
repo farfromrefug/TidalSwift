@@ -30,7 +30,7 @@ struct TrackContextMenu: View {
 	/// always offer the same artists. So is a credit with no name, which some mix
 	/// items carry and which would show up as a blank entry.
 	private var linkedArtists: [Artist] {
-		track.artists.filter { $0.name != "Various Artists" && !$0.name.isEmpty }
+		track.artists.filter { $0.name != "Various Artists" && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 	}
 
 	init(track: Track, indexInPlaylist: Int? = nil, playlist: Playlist? = nil, session: Session, player: Player) {
