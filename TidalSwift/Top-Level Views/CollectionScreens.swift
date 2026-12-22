@@ -571,8 +571,7 @@ struct CollectionTracks: View {
 	private func shuffle() {
 		let tracks = displayedRows.map(\.track)
 		guard !tracks.isEmpty else { return }
-		player.playbackInfo.shuffle = true
-		player.add(tracks: tracks, .now, source: QueueSource(type: .favorite, title: "Collection", id: QueueSource.collectionId))
+		player.play(tracks: tracks, shuffled: true, source: QueueSource(type: .favorite, title: "Collection", id: QueueSource.collectionId))
 	}
 
 	private func playFrom(_ offset: Int) {

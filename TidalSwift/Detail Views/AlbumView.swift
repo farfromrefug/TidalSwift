@@ -262,7 +262,6 @@ extension AlbumView {
 
 	fileprivate func play(_ album: Album, tracks: [Track], shuffled: Bool) {
 		guard !tracks.isEmpty else { return }
-		player.playbackInfo.shuffle = shuffled
-		player.add(tracks: tracks, .now, source: QueueSource(type: .album, title: album.title, id: String(album.id)))
+		player.play(tracks: tracks, shuffled: shuffled, source: QueueSource(type: .album, title: album.title, id: String(album.id)))
 	}
 }

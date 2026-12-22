@@ -144,7 +144,6 @@ struct MixPlaylistView: View {
 
 	private func shuffle(_ mix: MixesItem) {
 		guard let tracks = viewState.stack.last?.tracks, !tracks.isEmpty else { return }
-		player.playbackInfo.shuffle = true
-		player.add(tracks: tracks, .now, source: QueueSource(type: .mix, title: mix.title, id: mix.id))
+		player.play(tracks: tracks, shuffled: true, source: QueueSource(type: .mix, title: mix.title, id: mix.id))
 	}
 }

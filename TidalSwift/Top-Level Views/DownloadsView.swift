@@ -356,9 +356,8 @@ struct DownloadsView: View {
 
 	private func play(tracks list: [Track], title: String, shuffled: Bool = false) {
 		guard !list.isEmpty else { return }
-		player.playbackInfo.shuffle = shuffled
 		let id = title == "Downloads" ? QueueSource.downloadsId : nil
-		player.add(tracks: list, .now, source: QueueSource(type: .favorite, title: title, id: id))
+		player.play(tracks: list, shuffled: shuffled, source: QueueSource(type: .favorite, title: title, id: id))
 	}
 
 	private func reload() async {
