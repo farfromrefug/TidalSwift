@@ -495,17 +495,38 @@ struct CollectionTracks: View {
 	}
 
 	private var table: some View {
-		VStack(alignment: .leading, spacing: 0) {
-			header
-			Divider()
-			LazyVStack(spacing: 0) {
-				ForEach(Array(displayedRows.enumerated()), id: \.element.id) { index, row in
-					CollectionTrackRow(track: row.track, index: index + 1, dateAdded: row.created, session: session, player: player, onDoubleTap: { playFrom(index) })
-					Divider()
-						.padding(.leading, 56)
+		ScrollViewReader { proxy in
+			VStack(alignment: .leading, spacing: 0) {
+				header
+				Divider()
+				LazyVStack(spacing: 0) {
+					ForEach(Array(displayedRows.enumerated()), id: \.element.id) { index, row in
+						CollectionTrackRow(track: row.track, index: index + 1, dateAdded: row.created, session: session, player: player, onDoubleTap: { playFrom(index) })
+						Divider()
+							.padding(.leading, 56)
+					}
 				}
 			}
+			.task(id: RevealTrigger(reveal: viewState.reveal, rowCount: displayedRows.count)) {
+				await revealTrack(proxy: proxy)
+			}
 		}
+	}
+
+	/// Re-evaluated when the request changes or the rows arrive after the page opened.
+	private struct RevealTrigger: Hashable {
+		var reveal: ViewState.TrackReveal?
+		var rowCount: Int
+	}
+
+	/// Scrolls to the track a pushed page was asked to reveal, once its row is listed.
+	private func revealTrack(proxy: ScrollViewProxy) async {
+		guard let reveal = viewState.reveal, reveal.viewId == viewState.stack.last?.id,
+			  displayedRows.contains(where: { $0.id == reveal.trackId }) else { return }
+		viewState.reveal = nil
+		// The rows have not been laid out yet when the list first appears.
+		await Task.yield()
+		proxy.scrollTo(reveal.trackId, anchor: .center)
 	}
 
 	private var header: some View {
@@ -544,20 +565,20 @@ struct CollectionTracks: View {
 		let tracks = displayedRows.map(\.track)
 		guard !tracks.isEmpty else { return }
 		player.playbackInfo.shuffle = false
-		player.add(tracks: tracks, .now, source: QueueSource(type: .favorite, title: "Collection"))
+		player.add(tracks: tracks, .now, source: QueueSource(type: .favorite, title: "Collection", id: QueueSource.collectionId))
 	}
 
 	private func shuffle() {
 		let tracks = displayedRows.map(\.track)
 		guard !tracks.isEmpty else { return }
 		player.playbackInfo.shuffle = true
-		player.add(tracks: tracks, .now, source: QueueSource(type: .favorite, title: "Collection"))
+		player.add(tracks: tracks, .now, source: QueueSource(type: .favorite, title: "Collection", id: QueueSource.collectionId))
 	}
 
 	private func playFrom(_ offset: Int) {
 		let tracks = displayedRows.map(\.track)
 		guard !tracks.isEmpty else { return }
-		player.add(tracks: tracks, .now, playAt: offset, source: QueueSource(type: .favorite, title: "Collection"))
+		player.add(tracks: tracks, .now, playAt: offset, source: QueueSource(type: .favorite, title: "Collection", id: QueueSource.collectionId))
 	}
 }
 

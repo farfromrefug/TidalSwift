@@ -21,6 +21,10 @@ struct QueueSource: Codable, Equatable {
 	var type: CollectionType
 	var title: String
 	var id: String?
+
+	/// Ids of the `.favorite` sources, which name a library screen rather than an item.
+	static let collectionId = "collection"
+	static let downloadsId = "downloads"
 }
 
 @Observable

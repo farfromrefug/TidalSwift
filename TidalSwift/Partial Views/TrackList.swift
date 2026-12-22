@@ -20,11 +20,39 @@ struct TrackList: View {
 	let player: Player
 	var source: QueueSource?
 
+	@Environment(ViewState.self) private var viewState
 	@State private var selectedTrackId: Int?
 	@State private var hoveringTrackId: Int?
 	@FocusState private var focusedTrackId: Int?
 
 	var body: some View {
+		ScrollViewReader { proxy in
+			list
+				.task(id: RevealTrigger(reveal: viewState.reveal, trackCount: wrappedTracks.count)) {
+					await revealTrack(proxy: proxy)
+				}
+		}
+	}
+
+	/// Re-evaluated when the request changes or the tracks arrive after the page opened.
+	private struct RevealTrigger: Hashable {
+		var reveal: ViewState.TrackReveal?
+		var trackCount: Int
+	}
+
+	/// Scrolls to and selects the track a pushed page was asked to reveal. The request is
+	/// consumed only by the page it names, and only once its list holds that track.
+	private func revealTrack(proxy: ScrollViewProxy) async {
+		guard let reveal = viewState.reveal, reveal.viewId == viewState.stack.last?.id,
+			  let row = wrappedTracks.first(where: { $0.track.id == reveal.trackId }) else { return }
+		viewState.reveal = nil
+		selectedTrackId = row.id
+		// The rows have not been laid out yet when the list first appears.
+		await Task.yield()
+		proxy.scrollTo(row.id, anchor: .center)
+	}
+
+	private var list: some View {
 		LazyVStack {
 			ForEach(wrappedTracks) { wrappedTrack in
 				TrackRow(track: wrappedTrack.track, showCover: showCover, showArtist: showArtist, showAlbum: showAlbum,

@@ -187,10 +187,6 @@ struct PlayerInfoView: View {
 		// derives and fills behind the drawer — so the two read as one surface.
 		// Collapsed, it returns to the window background.
 		.background(playbackInfo.isNowPlayingExpanded ? playbackInfo.ambientColor : Color(nsColor: .windowBackgroundColor))
-		.contentShape(Rectangle())
-		.onTapGesture {
-			playbackInfo.isNowPlayingExpanded.toggle()
-		}
 	}
 }
 
@@ -274,6 +270,7 @@ struct TrackInfoView: View {
 	@Environment(QueueInfo.self) private var queueInfo
 	@Environment(ViewState.self) private var viewState
 	@Environment(ToastCenter.self) private var toastCenter
+	@Environment(PlaybackInfo.self) private var playbackInfo
 	@State private var sourceTask: Task<Void, Never>?
 
 	var body: some View {
@@ -306,6 +303,10 @@ struct TrackInfoView: View {
 					}
 
 					VStack(alignment: .leading, spacing: 3) {
+						// Only the title and artist lines open the full-screen player. The
+						// whole bar used to, so a click that missed a slider or button by a
+						// few points toggled it.
+						VStack(alignment: .leading, spacing: 3) {
 						ScrollingLine(identity: track.id) {
 							HStack {
 								Text("\(track.title)")
@@ -337,12 +338,17 @@ struct TrackInfoView: View {
 						}
 						.foregroundColor(.secondary)
 						.help("\(track.artists.formArtistString()) – \(track.album.title)")
+						}
+						.contentShape(Rectangle())
+						.onTapGesture {
+							playbackInfo.isNowPlayingExpanded.toggle()
+						}
 						if let source = queueInfo.source {
 							HStack(spacing: 3) {
 								Image(systemName: source.type.symbolName)
-								if source.type == .favorite {
-									// The Collection screen pinning a favourite source has no id
-									// to resolve, so its title stays plain rather than a dead link.
+								if source.type == .favorite && source.id == nil {
+									// A favourite source saved before it carried an id has nothing
+									// to open, so its title stays plain rather than a dead link.
 									Text("Playing from \(source.title)")
 								} else {
 									LinkedText(text: "Playing from \(source.title)") { open(source: source) }
@@ -374,6 +380,8 @@ struct TrackInfoView: View {
 	/// looked up in the user's own mixes, which is where a mix source comes from.
 	/// A resolution that fails says so through the toast instead of doing nothing.
 	///
+	/// The page opens scrolled to the track that is playing, when its list holds it.
+	///
 	/// A click can be repeated, so each lookup cancels the one before it and only
 	/// the latest reaches the navigation stack.
 	private func open(source: QueueSource) {
@@ -381,6 +389,7 @@ struct TrackInfoView: View {
 			toastCenter.show("Couldn't open \(source.title)")
 			return
 		}
+		let playingTrackId = queueInfo.currentItem?.track.id
 		sourceTask?.cancel()
 		sourceTask = Task {
 			switch source.type {
@@ -395,7 +404,7 @@ struct TrackInfoView: View {
 					toastCenter.show("Couldn't open \(source.title)")
 					return
 				}
-				viewState.push(artist: artist)
+				viewState.push(artist: artist, revealing: playingTrackId)
 			case .album:
 				guard let albumId = Int(id) else {
 					toastCenter.show("Couldn't open \(source.title)")
@@ -407,7 +416,7 @@ struct TrackInfoView: View {
 					toastCenter.show("Couldn't open \(source.title)")
 					return
 				}
-				viewState.push(album: album)
+				viewState.push(album: album, revealing: playingTrackId)
 			case .playlist:
 				let playlist = await session.playlist(playlistId: id)
 				guard !Task.isCancelled else { return }
@@ -415,7 +424,7 @@ struct TrackInfoView: View {
 					toastCenter.show("Couldn't open \(source.title)")
 					return
 				}
-				viewState.push(playlist: playlist)
+				viewState.push(playlist: playlist, revealing: playingTrackId)
 			case .mix:
 				let mix = await session.mixes()?.first(where: { $0.id == id })
 				guard !Task.isCancelled else { return }
@@ -423,10 +432,16 @@ struct TrackInfoView: View {
 					toastCenter.show("Couldn't open \(source.title)")
 					return
 				}
-				viewState.push(mix: mix)
+				viewState.push(mix: mix, revealing: playingTrackId)
 			case .favorite:
-				// Handled by the caller: the favourite source renders without a link.
-				break
+				switch id {
+				case QueueSource.collectionId:
+					viewState.push(view: TidalSwiftView(viewType: .collectionTracks), revealing: playingTrackId)
+				case QueueSource.downloadsId:
+					viewState.push(view: TidalSwiftView(viewType: .downloads), revealing: playingTrackId)
+				default:
+					toastCenter.show("Couldn't open \(source.title)")
+				}
 			}
 		}
 	}

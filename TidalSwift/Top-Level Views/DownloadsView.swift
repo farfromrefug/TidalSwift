@@ -293,7 +293,7 @@ struct DownloadsView: View {
 				wrappedTracks: list.wrapped(), showCover: true, showAlbumTrackNumber: false,
 				showArtist: true, showAlbum: !layoutMode.isCompact, playlist: nil,
 				session: session, player: player,
-				source: QueueSource(type: .favorite, title: "Downloads")
+				source: QueueSource(type: .favorite, title: "Downloads", id: QueueSource.downloadsId)
 			)
 			.padding(.horizontal, -10)
 		}
@@ -357,7 +357,8 @@ struct DownloadsView: View {
 	private func play(tracks list: [Track], title: String, shuffled: Bool = false) {
 		guard !list.isEmpty else { return }
 		player.playbackInfo.shuffle = shuffled
-		player.add(tracks: list, .now, source: QueueSource(type: .favorite, title: title))
+		let id = title == "Downloads" ? QueueSource.downloadsId : nil
+		player.add(tracks: list, .now, source: QueueSource(type: .favorite, title: title, id: id))
 	}
 
 	private func reload() async {

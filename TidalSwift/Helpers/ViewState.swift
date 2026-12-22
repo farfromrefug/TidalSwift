@@ -133,6 +133,15 @@ final class ViewState {
 	/// fetch on appear start over instead of showing what they already hold.
 	var reloadToken = 0
 
+	/// A track the pushed page should scroll to and select once its list is on screen.
+	/// It names the page it was meant for, so a page without that track, or one the user
+	/// has already left, never acts on it later.
+	struct TrackReveal: Equatable, Hashable {
+		var viewId: String
+		var trackId: Int
+	}
+	var reveal: TrackReveal?
+
 	var refreshTask: Task<Void, Never>?
 	var lastSearchTerm: String = ""
 
@@ -141,9 +150,10 @@ final class ViewState {
 		self.cache = cache
 	}
 
-	func push(view: TidalSwiftView) {
+	func push(view: TidalSwiftView, revealing trackId: Int? = nil) {
 		refreshTask?.cancel()
 		stack.append(view)
+		reveal = trackId.map { TrackReveal(viewId: view.id, trackId: $0) }
 		forwardStack.removeAll()
 		if view.viewType != .search {
 			addToHistory(view)
@@ -151,24 +161,24 @@ final class ViewState {
 		refreshCurrentView()
 	}
 
-	func push(artist: Artist) {
+	func push(artist: Artist, revealing trackId: Int? = nil) {
 		let view = TidalSwiftView(viewType: .artist, artist: artist)
-		push(view: view)
+		push(view: view, revealing: trackId)
 	}
 
-	func push(album: Album) {
+	func push(album: Album, revealing trackId: Int? = nil) {
 		let view = TidalSwiftView(viewType: .album, album: album)
-		push(view: view)
+		push(view: view, revealing: trackId)
 	}
 
-	func push(playlist: Playlist) {
+	func push(playlist: Playlist, revealing trackId: Int? = nil) {
 		let view = TidalSwiftView(viewType: .playlist, playlist: playlist)
-		push(view: view)
+		push(view: view, revealing: trackId)
 	}
 
-	func push(mix: MixesItem) {
+	func push(mix: MixesItem, revealing trackId: Int? = nil) {
 		let view = TidalSwiftView(viewType: .mix, mix: mix)
-		push(view: view)
+		push(view: view, revealing: trackId)
 	}
 
 	func push(page: PageTarget) {
