@@ -186,8 +186,7 @@ struct ArtistView: View {
 	private func playTopTracks(shuffled: Bool) {
 		let tracks = topTracks.map(\.track)
 		guard !tracks.isEmpty else { return }
-		player.playbackInfo.shuffle = shuffled
-		player.add(tracks: tracks, .now, source: artist.map { QueueSource(type: .artist, title: $0.name, id: String($0.id)) })
+		player.play(tracks: tracks, shuffled: shuffled, source: artist.map { QueueSource(type: .artist, title: $0.name, id: String($0.id)) })
 	}
 
 	func bottomSection(_ artist: Artist) -> some View {

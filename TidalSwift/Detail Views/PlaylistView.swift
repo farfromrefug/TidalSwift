@@ -184,8 +184,7 @@ extension PlaylistView {
 
 	private func play(_ playlist: Playlist, tracks: [Track], shuffled: Bool) {
 		guard !tracks.isEmpty else { return }
-		player.playbackInfo.shuffle = shuffled
-		player.add(tracks: tracks, .now, source: QueueSource(type: .playlist, title: playlist.title, id: playlist.uuid))
+		player.play(tracks: tracks, shuffled: shuffled, source: QueueSource(type: .playlist, title: playlist.title, id: playlist.uuid))
 	}
 
 	private func toggleFavorite(_ playlist: Playlist) {

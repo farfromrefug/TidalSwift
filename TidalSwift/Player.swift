@@ -668,6 +668,14 @@ class Player {
 		case last
 	}
 
+	/// Starts playing `tracks` from the top, or, when `shuffled`, in a random order that
+	/// begins on a random track. Shuffle only reorders what follows the starting track, so
+	/// the order is drawn up front: otherwise a shuffled start always opens with the first.
+	func play(tracks: [Track], shuffled: Bool, source: QueueSource? = nil) {
+		playbackInfo.shuffle = shuffled
+		add(tracks: shuffled ? tracks.shuffled() : tracks, .now, source: source)
+	}
+
 	func add(tracks: [Track], _ when: When, playAt index: Int = 0, source: QueueSource? = nil) {
 		failedItems = 0
 		let safeIndex = min(max(index, 0), tracks.count)
