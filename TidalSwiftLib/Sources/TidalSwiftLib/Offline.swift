@@ -247,6 +247,14 @@ public final class Offline {
 		set { defaults.set(newValue, forKey: "offlinePreferDolbyAtmos") }
 	}
 
+	/// Plays a stored Atmos file whatever the play and offline ceilings say. Off, the file stays
+	/// on disk but is not played below High (see `stream(for:ceiling:)`). Read live from the
+	/// defaults, so the Preferences toggle needs no setter call.
+	public var alwaysPlayOfflineAtmos: Bool {
+		get { defaults.bool(forKey: "alwaysPlayOfflineAtmos") }
+		set { defaults.set(newValue, forKey: "alwaysPlayOfflineAtmos") }
+	}
+
 	/// Middle path components: "<track ID>.atmos.m4a", "<track ID>.hires.flac",
 	/// "<track ID>.<audio quality>.m4a".
 	private let dolbyAtmosFileMarker = "atmos"
@@ -436,9 +444,9 @@ public final class Offline {
 	/// Whether a stored file's rendition may be served at the play ceiling. A stereo file always
 	/// plays: the offline library is what a play falls back to. An Atmos file needs the play
 	/// ceiling and the offline ceiling to admit Atmos, so it is not played below High from either
-	/// setting.
+	/// setting, unless `alwaysPlayOfflineAtmos` lifts that.
 	private func isAdmissible(_ variant: FileVariant, at ceiling: AudioQuality) -> Bool {
-		guard variant == .dolbyAtmos else { return true }
+		guard variant == .dolbyAtmos, !alwaysPlayOfflineAtmos else { return true }
 		return ceiling.admitsDolbyAtmos && session.config.offlineAudioQuality.admitsDolbyAtmos
 	}
 
