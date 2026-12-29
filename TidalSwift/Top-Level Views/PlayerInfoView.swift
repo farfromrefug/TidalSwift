@@ -180,13 +180,11 @@ struct PlayerInfoView: View {
 				}
 			}
 			.frame(height: 64)
-			.padding([.top, .horizontal])
+			.padding(.horizontal, 12)
 		}
-		// While the drawer is expanded the bar adopts the drawer's ambient
-		// colour — the same `PlaybackInfo.ambientColor` that `NowPlayingAmbientLayer`
-		// derives and fills behind the drawer — so the two read as one surface.
-		// Collapsed, it returns to the window background.
-		.background(playbackInfo.isNowPlayingExpanded ? playbackInfo.ambientColor : Color(nsColor: .windowBackgroundColor))
+		// The bar floats above the content as glass; while the drawer is expanded
+		// the ambient wash behind it shows through.
+		.glassSurface(in: RoundedRectangle(cornerRadius: 26))
 	}
 }
 

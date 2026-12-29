@@ -137,7 +137,7 @@ struct TopDetailView: View {
 					// Reserves the queue panel's width so the content does not
 					// slide under the overlay below while the drawer is closed.
 					if queueIsDocked {
-						Color.clear.frame(width: 300)
+						Color.clear.frame(width: QueuePanel.dockedWidth)
 					}
 				}
 
@@ -149,39 +149,40 @@ struct TopDetailView: View {
 					// once the slide has finished, so the background does not
 					// disappear before the drawer has left the screen.
 					NowPlayingAmbientLayer(session: session)
+						.ignoresSafeArea()
 						.transition(.asymmetric(
 							insertion: .opacity,
 							removal: .opacity.animation(.easeInOut(duration: 0.15).delay(0.3))
 						))
 				NowPlayingDrawer(session: session, player: player)
-					.padding(.trailing, queueIsDocked ? 300 : 0)
+					.padding(.trailing, queueIsDocked ? QueuePanel.dockedWidth : 0)
 					.animation(nil, value: appModel.showQueuePanel)
 					.transition(.move(edge: .bottom))
 					.zIndex(1)
-					.ignoresSafeArea()
+					.ignoresSafeArea(edges: [.top, .horizontal])
 				}
 
 				// Queue panel above the drawer so the ambient reads through its
 				// translucent material.
 				if appModel.showQueuePanel {
-					HStack(spacing: 0) {
-						Divider()
-						QueuePanel(session: session, player: player)
-					}
-					.frame(maxHeight: .infinity)
+					QueuePanel(session: session, player: player)
+						.padding(8)
+						.frame(maxHeight: .infinity)
 					.transition(.move(edge: .trailing))
 					.zIndex(2)
 				}
 			}
 			.animation(.easeInOut(duration: 0.3), value: playbackInfo.isNowPlayingExpanded)
-			Divider()
-			// The bar owns its background: opaque so the drawer's downward slide
-			// passes behind it, and while the drawer is expanded it adopts the
-			// drawer's ambient colour (see `PlayerInfoView`). The colour scheme
-			// that keeps its labels readable on that wash is applied here.
-			PlayerInfoView(session: session, player: player)
-				.environment(\.colorScheme, playerBarColorScheme)
-				.animation(.easeInOut(duration: 0.3), value: playbackInfo.isNowPlayingExpanded)
+			// The bar floats above the content as glass, so the page scrolls
+			// beneath it. While the drawer is expanded the ambient wash shows
+			// through it, and the colour scheme that keeps its labels readable on
+			// that wash is applied here.
+			.safeAreaInset(edge: .bottom, spacing: 0) {
+				PlayerInfoView(session: session, player: player)
+					.environment(\.colorScheme, playerBarColorScheme)
+					.padding(8)
+					.animation(.easeInOut(duration: 0.3), value: playbackInfo.isNowPlayingExpanded)
+			}
 		}
 		.frame(minWidth: Self.windowMinWidth, minHeight: 420)
 		.environment(\.layoutMode, layoutMode)
