@@ -284,12 +284,7 @@ struct TrackInfoView: View {
 						.onTapGesture(count: 2) {
 							print("Big Cover")
 							let title = "\(track.title) – \(track.album.title)"
-							let controller = ImageWindowController(
-								imageUrl: coverUrlBig,
-								title: title
-							)
-							controller.window?.title = title
-							controller.showWindow(nil)
+							viewState.show(.image(coverUrlBig, title: title))
 						}
 						#endif
 						.accessibilityHidden(true)

@@ -357,13 +357,6 @@ struct TrackRow: View {
 	}
 
 	private func openCredits() {
-		#if canImport(AppKit)
-		let controller = ResizableWindowControllerFactory.create(rootView:
-			CreditsView(session: session, track: track)
-				.environment(viewState)
-		)
-		controller.window?.title = "Credits – \(track.title)"
-		controller.showWindow(nil)
-		#endif
+		viewState.show(.trackCredits(track))
 	}
 }

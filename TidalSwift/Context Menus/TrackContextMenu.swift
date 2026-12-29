@@ -214,24 +214,14 @@ struct TrackContextMenu: View {
 						Button {
 							print("Cover")
 							let title = "\(track.title) – \(track.album.title)"
-							let controller = ImageWindowController(
-								imageUrl: coverUrl,
-								title: title
-							)
-							controller.window?.title = title
-							controller.showWindow(nil)
+							viewState.show(.image(coverUrl, title: title))
 						} label: {
 							Text("Cover")
 						}
 					}
 					Button {
 						print("Credits")
-						let controller = ResizableWindowControllerFactory.create(rootView:
-							CreditsView(session: session, track: track)
-								.environment(viewState)
-						)
-						controller.window?.title = "Credits – \(track.title)"
-						controller.showWindow(nil)
+						viewState.show(.trackCredits(track))
 					} label: {
 						Text("Credits")
 					}
