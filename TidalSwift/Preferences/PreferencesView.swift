@@ -68,6 +68,7 @@ private struct PlaybackPreferencesTab: View {
 	@Environment(TidalSwiftAppModel.self) private var appModel
 
 	@AppStorage("offlinePreferDolbyAtmos") private var offlinePreferDolbyAtmos = false
+	@AppStorage("alwaysPlayOfflineAtmos") private var alwaysPlayOfflineAtmos = false
 	/// Read through the library's key so the player sees the same value without new wiring.
 	@AppStorage(PlaybackCachePreferences.prefetchDepthKey) private var prefetchDepth = PlaybackCachePreferences.defaultPrefetchDepth
 	@AppStorage(PlaybackCachePreferences.cacheSizeBytesKey) private var cacheSizeBytes = PlaybackCachePreferences.defaultCacheBytes
@@ -106,6 +107,11 @@ private struct PlaybackPreferencesTab: View {
 							set: { appModel.setPreferDolbyAtmos($0) }
 						),
 						help: "Plays the Atmos version when the track has one. Only used at High or Max quality: below that, Atmos is never played, and a track Tidal serves no stereo rendition for is skipped. A copy already on disk is played whatever this is set to, so an Atmos file you already have keeps playing with it off."
+					)
+					DolbyAtmosToggle(
+						title: "Always play downloaded Atmos files",
+						isOn: $alwaysPlayOfflineAtmos,
+						help: "Plays a downloaded Atmos file even when the streaming or download quality is below High. Off, the file stays on disk but the track streams instead."
 					)
 				case .download:
 					AudioQualityRows(

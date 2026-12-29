@@ -442,6 +442,29 @@ final class OfflineHLSTests: XCTestCase {
 		)
 	}
 
+	/// With `alwaysPlayOfflineAtmos` on, the stored Atmos file plays at a Low play ceiling too.
+	/// Dropping the flag check in `Offline.isAdmissible(_:at:)` refuses it again.
+	func testAStoredAtmosFileIsServedAtALowPlayCeilingWhenAlwaysPlayIsOn() async throws {
+		let trackId = 779_000_044
+		let libraryDirectory = try makeLibraryDirectory()
+		let stored = libraryDirectory.appendingPathComponent("\(trackId).atmos.m4a")
+		try eac3InitFixture().write(to: stored)
+
+		let session = try makeSession(quality: .high)
+		let offline = session.helpers.offline
+		let track = makeTrack(id: trackId, audioModes: [.dolbyAtmos])
+		offline.setOfflineTracksForTesting([track])
+		await offline.awaitOngoingSync()
+
+		let refused = await offline.stream(for: track, ceiling: .low)
+		XCTAssertNil(refused, "the gate stays on by default")
+		offline.alwaysPlayOfflineAtmos = true
+		defer { offline.alwaysPlayOfflineAtmos = false }
+		let servedValue = await offline.stream(for: track, ceiling: .low)
+		let served = try XCTUnwrap(servedValue, "the stored Atmos file must be served with the option on")
+		XCTAssertTrue(served.isDolbyAtmos)
+	}
+
 	/// The offline ceiling governs the library too: with the Download setting lowered and no
 	/// replacement resolved, the Atmos file is kept and its wish retried, but it is not served.
 	func testAStoredAtmosFileIsNotServedWhenTheOfflineCeilingDrops() async throws {
