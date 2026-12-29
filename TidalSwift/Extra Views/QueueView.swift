@@ -323,6 +323,10 @@ private struct QueueRow: View {
 }
 
 struct QueuePanel: View {
+	/// The panel's width plus the gap the floating glass leaves around it.
+	static let dockedWidth: CGFloat = width + 16
+	private static let width: CGFloat = 300
+
 	unowned let session: Session
 	unowned let player: Player
 
@@ -331,17 +335,9 @@ struct QueuePanel: View {
 
 	var body: some View {
 		QueueView(session: session, player: player)
-			.frame(width: 300)
-			// While the drawer is expanded the panel adopts the drawer's ambient
-			// colour so the two read as one surface; collapsed, it stays
-			// translucent over whatever is behind it.
-			.background {
-				if playbackInfo.isNowPlayingExpanded {
-					playbackInfo.ambientColor
-				} else {
-					Rectangle().fill(.regularMaterial)
-				}
-			}
+			.frame(width: Self.width)
+			.clipShape(.rect(cornerRadius: 20))
+			.glassSurface(in: RoundedRectangle(cornerRadius: 20))
 			// The ambient wash can be light or dark, so render the queue in the
 			// colour scheme that keeps its text readable on top of it.
 			.environment(\.colorScheme, queueColorScheme)
