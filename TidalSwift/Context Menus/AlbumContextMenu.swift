@@ -104,24 +104,14 @@ struct AlbumContextMenu: View {
 					if let coverUrl = album.getCoverUrl(session: session, resolution: 1280) {
 						Button {
 							print("Cover")
-							let controller = ImageWindowController(
-								imageUrl: coverUrl,
-								title: album.title
-							)
-							controller.window?.title = album.title
-							controller.showWindow(nil)
+							viewState.show(.image(coverUrl, title: album.title))
 						} label: {
 							Text("Cover")
 						}
 					}
 					Button {
 						print("Credits")
-						let controller = ResizableWindowControllerFactory.create(rootView:
-							CreditsView(session: session, album: album)
-								.environment(viewState)
-						)
-						controller.window?.title = "Credits – \(album.title)"
-						controller.showWindow(nil)
+						viewState.show(.albumCredits(album))
 					} label: {
 						Text("Credits")
 					}

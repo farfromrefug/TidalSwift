@@ -98,24 +98,14 @@ struct ArtistContextMenu: View {
 				if let pictureUrl = artist.pictureUrl(session: session, resolution: 750) {
 					Button {
 						print("Picture")
-						let controller = ImageWindowController(
-							imageUrl: pictureUrl,
-							title: artist.name
-						)
-						controller.window?.title = artist.name
-						controller.showWindow(nil)
+						viewState.show(.image(pictureUrl, title: artist.name))
 					} label: {
 						Text("Picture")
 					}
 				}
 				Button {
 					print("Bio")
-					let controller = ResizableWindowControllerFactory.create(rootView:
-						ArtistBioView(session: session, artist: artist)
-							.environment(viewState)
-					)
-					controller.window?.title = "Bio – \(artist.name)"
-					controller.showWindow(nil)
+					viewState.show(.artistBio(artist))
 				} label: {
 					Text("Bio")
 				}

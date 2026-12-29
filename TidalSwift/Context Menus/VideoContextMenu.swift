@@ -96,12 +96,7 @@ struct VideoContextMenu: View {
 					if let imagegUrl = video.imageUrl(session: session, resolution: 1280) {
 						Button {
 							print("Preview Image")
-							let controller = ImageWindowController(
-								imageUrl: imagegUrl,
-								title: video.title
-							)
-							controller.window?.title = video.title
-							controller.showWindow(nil)
+							viewState.show(.image(imagegUrl, title: video.title))
 						} label: {
 							Text("Preview Image")
 						}

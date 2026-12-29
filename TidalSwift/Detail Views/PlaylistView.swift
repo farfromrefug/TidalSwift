@@ -76,12 +76,7 @@ extension PlaylistView {
 			#if canImport(AppKit)
 			if let imageUrlBig = playlist.imageUrl(session: session, resolution: 750) {
 				Button {
-					let controller = ImageWindowController(
-						imageUrl: imageUrlBig,
-						title: playlist.title
-					)
-					controller.window?.title = playlist.title
-					controller.showWindow(nil)
+					viewState.show(.image(imageUrlBig, title: playlist.title))
 				} label: {
 					image
 						.help("Show image in new window")

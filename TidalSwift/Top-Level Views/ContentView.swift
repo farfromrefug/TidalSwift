@@ -22,12 +22,15 @@ struct ContentView: View {
 	let session: Session
 	let player: Player
 
+	@State private var size = CGSize(width: 1200, height: 760)
+
 	/// Keeps the toast clear of the player bar (64pt content + top padding + divider).
 	private static let toastBottomInset: CGFloat = 96
 
 	var body: some View {
 		@Bindable var loginInfo = loginInfo
 		@Bindable var playlistEditingValues = playlistEditingValues
+		@Bindable var viewState = viewState
 		TopDetailView(session: session, player: player)
 			.environment(viewState)
 			.environment(sortingState)
@@ -52,6 +55,15 @@ struct ContentView: View {
 			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showEditModal) {
 				EditPlaylistView(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState)
 			})
+			.background(EmptyView().sheet(item: $viewState.infoSheet) { sheet in
+				InfoSheetView(sheet: sheet, session: session, windowSize: size)
+					.environment(viewState)
+			})
+			.onGeometryChange(for: CGSize.self) { proxy in
+				proxy.size
+			} action: { newSize in
+				size = newSize
+			}
 			.confirmationDialog(
 				"Log out of TidalSwift?",
 				isPresented: $loginInfo.showLogoutConfirmation,

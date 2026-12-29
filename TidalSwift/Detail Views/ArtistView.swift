@@ -91,12 +91,7 @@ struct ArtistView: View {
 				let picture = ArtworkImage(url: pictureUrlSmall, size: 100)
 				#if canImport(AppKit)
 				Button {
-					let controller = ImageWindowController(
-						imageUrl: pictureUrlBig,
-						title: artist.name
-					)
-					controller.window?.title = artist.name
-					controller.showWindow(nil)
+					viewState.show(.image(pictureUrlBig, title: artist.name))
 				} label: {
 					picture
 						.help("Show image in new window")
@@ -116,12 +111,7 @@ struct ArtistView: View {
 						.lineLimit(2)
 					#if canImport(AppKit)
 					Button {
-						let controller = ResizableWindowControllerFactory.create(rootView:
-							ArtistBioView(session: session, artist: artist)
-								.environment(viewState)
-						)
-						controller.window?.title = "Bio – \(artist.name)"
-						controller.showWindow(nil)
+						viewState.show(.artistBio(artist))
 					} label: {
 						Image(systemName: "info.circle")
 							.accessibilityLabel("Artist Bio")

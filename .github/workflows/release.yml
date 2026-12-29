@@ -1,9 +1,39 @@
 name: Release
 
+# Builds TidalSwift and publishes it.
+#
+#   * push of a `v*` tag             -> build and publish a GitHub release for that tag
+#   * manual run, `release` ticked   -> bump the version in project.yml, build, push the bump commit
+#                                       and the tag, publish a GitHub release
+#   * manual run, `release` unticked -> build only; the zip is uploaded as a workflow artifact
+#
+# Versions follow semantic versioning (MAJOR.MINOR.PATCH). The version lives in project.yml and a
+# manual release bumps it by the chosen part. The build number is the run number.
+#
+# Where it builds: the `runner` input picks the self-hosted Mac (`self-hosted-mbpro`); otherwise the
+# runner label in the repository variable RELEASE_RUNNER, or `macos-26` when that is not set.
+
 on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish a GitHub release. Unticked = build only and upload the result as a workflow artifact.'
+        type: boolean
+        default: false
+      bump:
+        description: 'Version bump for a manual release (ignored for build-only runs and tag pushes).'
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      runner:
+        description: 'Build on the self-hosted macOS runner'
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -13,11 +43,9 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Snapshot / Release
-    runs-on: macos-26
-    permissions:
-      contents: write
+  test:
+    name: Test TidalSwiftLib
+    runs-on: ${{ inputs.runner && 'self-hosted-mbpro' || (vars.RELEASE_RUNNER || 'macos-26') }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,17 +53,50 @@ jobs:
           lfs: true
 
       - name: Setup Xcode
+        if: runner.environment == 'github-hosted'
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Setup mise
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+
+      - name: Test library package
+        run: mise run test-lib
+
+  build:
+    name: Build and publish
+    needs: test
+    runs-on: ${{ inputs.runner && 'self-hosted-mbpro' || (vars.RELEASE_RUNNER || 'macos-26') }}
+    # a manual release pushes the version bump commit and tag, and publishes the release
+    permissions:
+      contents: write
+    env:
+      IS_RELEASE: ${{ github.event_name == 'push' || inputs.release }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: true
+          # the bump needs the tags, and the push needs a real clone
+          fetch-depth: 0
+
+      - name: Setup Xcode
+        if: runner.environment == 'github-hosted'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
 
       - name: Prime Xcode
+        if: runner.environment == 'github-hosted'
         run: sudo xcodebuild -runFirstLaunch
 
       - name: Setup mise
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
 
       - name: Cache SwiftPM
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/Library/Caches/org.swift.swiftpm
@@ -43,26 +104,78 @@ jobs:
           restore-keys: spm-${{ runner.os }}-
 
       - name: Cache DerivedData
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .build/DerivedData
           key: dd-${{ runner.os }}-${{ hashFiles('project.yml', 'TidalSwiftLib/Package.resolved') }}
           restore-keys: dd-${{ runner.os }}-
 
-      # Tags carry the version; main pushes use project values.
-      - name: Derive version
-        id: ver
+      - name: Work out the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            echo "marketing=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-            echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          current=$(grep -m1 'MARKETING_VERSION' project.yml | sed -E 's/.*: *"?([^"]+)"?.*/\1/')
+          build_number="$GITHUB_RUN_NUMBER"
+          bumped=false
+          if [ "$EVENT" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [ "$IS_RELEASE" = true ]; then
+            if [ "$GITHUB_REF_TYPE" != branch ]; then
+              echo "::error::A manual release must run on a branch, not on $GITHUB_REF"
+              exit 1
+            fi
+            IFS=. read -r major minor patch <<< "$current"
+            major=${major:-0}; minor=${minor:-0}; patch=${patch:-0}
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *) patch=$((patch + 1)) ;;
+            esac
+            version="$major.$minor.$patch"
+            bumped=true
+            if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              echo "::error::Tag v$version already exists"
+              exit 1
+            fi
+          else
+            version="$current"
           fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$version' is not a semantic version (MAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+          echo "Version $version (build $build_number), project currently at $current"
+          {
+            echo "version=$version"
+            echo "build_number=$build_number"
+            echo "bumped=$bumped"
+          } >> "$GITHUB_OUTPUT"
+
+      # The bump is committed locally here and only pushed once the build has succeeded,
+      # so a failed run leaves no tag or commit behind.
+      - name: Bump version in the project
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          sed -i '' -E "s/(MARKETING_VERSION: *)\"[^\"]*\"/\1\"$VERSION\"/" project.yml
+          sed -i '' -E "s/(CURRENT_PROJECT_VERSION: *)\"[^\"]*\"/\1\"$BUILD_NUMBER\"/" project.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): $VERSION"
+          git tag "v$VERSION"
 
       - name: Build app
         env:
           CONFIGURATION: Release
-          MARKETING_VERSION: ${{ steps.ver.outputs.marketing }}
-          CURRENT_PROJECT_VERSION: ${{ steps.ver.outputs.build }}
+          MARKETING_VERSION: ${{ steps.version.outputs.version }}
+          CURRENT_PROJECT_VERSION: ${{ steps.version.outputs.build_number }}
         run: mise run build
 
       # actool's generic failure message hides the real cause; rerun unpiped so the log carries it.
@@ -71,8 +184,8 @@ jobs:
         continue-on-error: true
         env:
           CONFIGURATION: Release
-          MARKETING_VERSION: ${{ steps.ver.outputs.marketing }}
-          CURRENT_PROJECT_VERSION: ${{ steps.ver.outputs.build }}
+          MARKETING_VERSION: ${{ steps.version.outputs.version }}
+          CURRENT_PROJECT_VERSION: ${{ steps.version.outputs.build_number }}
           BUILD_RAW: "1"
         run: mise run build 2>&1 | grep -iE "actool|ibtoold|distill|thinned|error" | tail -80
 
@@ -83,46 +196,62 @@ jobs:
 
       - name: Package
         id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            zip="TidalSwift.zip"
-            hdiutil create -volname TidalSwift -srcfolder .build/DerivedData/Build/Products/Release/TidalSwift.app -ov -format UDZO TidalSwift.dmg
-            dmg="TidalSwift.dmg"
+          set -euo pipefail
+          app=.build/DerivedData/Build/Products/Release/TidalSwift.app
+          mkdir -p dist
+          if [ "$IS_RELEASE" = true ]; then
+            zip="dist/TidalSwift.zip"
+            hdiutil create -volname TidalSwift -srcfolder "$app" -ov -format UDZO dist/TidalSwift.dmg
           else
-            zip="TidalSwift-snapshot-${GITHUB_SHA::7}.zip"
-            dmg=""
+            zip="dist/TidalSwift-$VERSION-${GITHUB_SHA::7}.zip"
           fi
-          ditto -c -k --keepParent .build/DerivedData/Build/Products/Release/TidalSwift.app "$zip"
-          {
-            echo "zip=$zip"
-            echo "dmg=$dmg"
-          } >> "$GITHUB_OUTPUT"
+          ditto -c -k --keepParent "$app" "$zip"
+          (cd dist && shasum -a 256 -- * > SHA256SUMS.txt)
+          ls -la dist
 
-      - name: Upload snapshot artifact
-        if: github.ref_type == 'branch'
+      # Build-only run: hand the result over as a workflow artifact
+      - name: Upload build artifact
+        if: env.IS_RELEASE != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: TidalSwift-snapshot-${{ github.run_number }}
-          path: ${{ steps.package.outputs.zip }}
+          name: TidalSwift-${{ steps.version.outputs.version }}-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
 
-      - name: Create release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            ${{ steps.package.outputs.zip }}
-            ${{ steps.package.outputs.dmg }}
-          generate_release_notes: true
+      - name: Push version bump and tag
+        if: steps.version.outputs.bumped == 'true'
+        run: |
+          set -euo pipefail
+          # pushed with GITHUB_TOKEN, so the new tag does not start this workflow a second time.
+          # A protected branch needs a token that may bypass the protection instead.
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          git push origin "v${{ steps.version.outputs.version }}"
+
+      - name: Publish GitHub release
+        if: env.IS_RELEASE == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --verify-tag --title "TidalSwift $tag" --latest --generate-notes
+          fi
 
       # The app fetches this feed from the latest release's assets, not the repository.
       - name: Publish update feed
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.IS_RELEASE == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          VERSION: ${{ steps.ver.outputs.marketing }}
-          BUILD: ${{ steps.ver.outputs.build }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build_number }}
         run: |
+          set -euo pipefail
+          TAG="v$VERSION"
           gh release view "$TAG" --json name,body,url,publishedAt > "$RUNNER_TEMP/release.json"
 
           title=$(jq -r '.name' "$RUNNER_TEMP/release.json")

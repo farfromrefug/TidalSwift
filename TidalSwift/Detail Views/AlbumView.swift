@@ -40,12 +40,7 @@ struct AlbumView: View {
 									}
 									#if canImport(AppKit)
 									Button {
-										let controller = ResizableWindowControllerFactory.create(rootView:
-											CreditsView(session: session, album: album)
-												.environment(viewState)
-										)
-										controller.window?.title = "Credits – \(album.title)"
-										controller.showWindow(nil)
+										viewState.show(.albumCredits(album))
 									} label: {
 										Image(systemName: "c.circle")
 											.accessibilityLabel("Credits")
@@ -217,12 +212,7 @@ extension AlbumView {
 			#if canImport(AppKit)
 			if let coverUrlBig = album.getCoverUrl(session: session, resolution: 1280) {
 				Button {
-					let controller = ImageWindowController(
-						imageUrl: coverUrlBig,
-						title: album.title
-					)
-					controller.window?.title = album.title
-					controller.showWindow(nil)
+					viewState.show(.image(coverUrlBig, title: album.title))
 				} label: {
 					cover
 						.help("Show cover in new window")

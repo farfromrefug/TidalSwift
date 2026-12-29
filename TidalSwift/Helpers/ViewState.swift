@@ -121,6 +121,8 @@ final class ViewState {
 	var cache: ViewCache
 
 	var searchTerm: String = ""
+	/// Details that open in front of the page, like an artist's bio or a cover in large.
+	var infoSheet: InfoSheet?
 	/// The feed the Music screen shows. "For you" is the one a user expects first.
 	var musicTab: MusicTab = .forYou
 	var stack: [TidalSwiftView] = [] { didSet { hasUnsavedChanges = true } }
@@ -203,6 +205,10 @@ final class ViewState {
 		stack.append(next)
 		addToHistory(next)
 		refreshCurrentView()
+	}
+
+	func show(_ infoSheet: InfoSheet) {
+		self.infoSheet = infoSheet
 	}
 
 	func pop() {
